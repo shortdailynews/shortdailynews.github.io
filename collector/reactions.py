@@ -40,14 +40,15 @@ def search(query):
 
 
 def charts():
-    """한국과 미국 유튜브에서 지금 많이 보는 음악. 유튜브가 주는 순서 그대로 싣는다."""
+    """한국과 미국 유튜브에서 지금 많이 보는 음악. 유튜브의 인기 음악 50개 가운데 조회수가 많은 열 개를 싣는다."""
     out = {}
     for region, code in (("국내", "KR"), ("국외", "US")):
-        q = urllib.parse.urlencode({"part": "snippet", "chart": "mostPopular", "videoCategoryId": "10", "regionCode": code, "hl": "ko", "maxResults": 10})
+        q = urllib.parse.urlencode({"part": "snippet,statistics", "chart": "mostPopular", "videoCategoryId": "10", "regionCode": code, "hl": "ko", "maxResults": 50})
         req = urllib.request.Request("https://www.googleapis.com/youtube/v3/videos?" + q, headers={"X-Goog-Api-Key": os.environ["YOUTUBE_API_KEY"]})
         with open_with_key(req, timeout=20) as r:
-            out[region] = [{"id": i["id"], "title": clean((i["snippet"].get("localized") or i["snippet"])["title"], 120), "channel": clean(i["snippet"]["channelTitle"], 60)}
+            found = [{"id": i["id"], "views": int(i.get("statistics", {}).get("viewCount") or 0), "title": clean((i["snippet"].get("localized") or i["snippet"])["title"], 120), "channel": clean(i["snippet"]["channelTitle"], 60)}
                            for i in json.load(r).get("items", []) if re.fullmatch(r"[\w-]{11}", str(i.get("id", "")))]
+        out[region] = sorted(found, key=lambda v: -v["views"])[:10]
     return out
 
 

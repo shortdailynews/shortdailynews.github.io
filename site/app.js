@@ -82,10 +82,10 @@ function story(s, broadcasters) {
 }
 
 function chart(name, list, at) {
-  const items = el("ol", {}, ...list.filter((v) => /^[\w-]{11}$/.test(v.id)).map((v) => el("li", {}, link("https://www.youtube.com/watch?v=" + v.id, v.title), ` ${v.channel}`)));
+  const items = el("ol", {}, ...list.filter((v) => /^[\w-]{11}$/.test(v.id)).map((v) => el("li", {}, link("https://www.youtube.com/watch?v=" + v.id, v.title), ` ${v.channel}${v.views > 0 ? `, 조회수 ${v.views.toLocaleString("ko-KR")}회` : ""}`)));
   const node = el("article", {},
-    el("h3", {}, el("span", { className: "cat", textContent: "[유행]" }), ` ${name === "국내" ? "한국" : "미국"} 유튜브에서 많이 보는 음악 ${items.children.length}개`),
-    el("p", { className: "note", textContent: `유튜브가 ${clock(at)}에 알려 준 순서입니다.` }),
+    el("h3", {}, el("span", { className: "cat", textContent: "[유행]" }), ` ${name === "국내" ? "한국" : "미국"} 유튜브 인기 음악 가운데 조회수가 많은 ${items.children.length}개`),
+    el("p", { className: "note", textContent: `${clock(at)}에 유튜브의 인기 음악 목록을 보고 정리했습니다.` }),
     el("details", {}, el("summary", { textContent: "목록 보기" }), items));
   node.dataset.id = "chart-" + name;
   return node;

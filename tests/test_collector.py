@@ -10,6 +10,14 @@ def art(i, outlet, title, desc="", hour=9, day=31):
 def ans(arts, title="국회가 예산안을 통과시켰다", summary="국회가 예산안을 통과시켰다.", **k):
     return {"id": "", "articles": arts, "region": "국내", "category": "정치", "bill_stage": "해당 없음", "importance": 4, "title": title, "summary": summary, "reaction_query": "", **k}
 
+def passed(prompt, **k):
+    """모든 사건이 맞다고 답하는 검수."""
+    import re
+    return {"fixes": [{"id": i, "event": "", "wrong": [], "bad": [], "fits": True, "title": "", "summary": "", "same": "", **k} for i in re.findall(r"^\[(E\d+)\]", prompt, re.M)]}
+def shown(stories):
+    digest.fix(stories, passed(digest.check_prompt("d", stories)))
+    return digest.publishable(stories)
+
 class Feeds(unittest.TestCase):
     def test_urls(self):
         for bad in ("javascript:alert(1)", "data:text/html,x", "https://u:p@x.com", 'https://x.com/"><b>', "", None, "//x.com"):
@@ -40,10 +48,10 @@ class Digest(unittest.TestCase):
     def test_two_outlets_needed(self):
         a = [art(1, "KBS", "예산안"), art(2, "KBS", "예산안 2"), art(3, "SBS", "예산안")]
         self.assertEqual(digest.publishable(self.go(a, ans([0, 1], category="사회"))), [])
-        self.assertEqual(len(digest.publishable(self.go(a, ans([0, 2])))), 1)
+        self.assertEqual(len(shown(self.go(a, ans([0, 2])))), 1)
     def test_small_but_widely_covered_is_shown(self):
         a = [art(1, "KBS", "국회 예산안 통과"), art(2, "SBS", "국회 예산안 통과"), art(3, "MBC", "국회 예산안 통과")]
-        self.assertEqual(len(digest.publishable(self.go(a, ans([0, 1, 2], importance=2)))), 1)
+        self.assertEqual(len(shown(self.go(a, ans([0, 1, 2], importance=2)))), 1)
         self.assertEqual(digest.publishable(self.go(a[:2], ans([0, 1], importance=2))), [])
     def test_invented_number_removed(self):
         a = [art(1, "KBS", "사망 12명"), art(2, "SBS", "사망 12명")]
@@ -178,7 +186,7 @@ class Rebuild(unittest.TestCase):
             try:
                 f = run.DATA / "2026-12-31.json"; run.write(f, {"stories": ["전"]})
                 run.write(run.STATE / "2026-12-31.json", {"rebuild": True, "todo": [run.pack(art(1, "KBS", "국회 예산안 통과")), run.pack(art(2, "SBS", "국회 예산안 통과"))]})
-                cfg, gen, now = {"broadcasters": []}, lambda *_: {"stories": [ans([0])]}, datetime(2026, 12, 31, 9, tzinfo=K)
+                cfg, gen, now = {"broadcasters": []}, lambda s, p, c, **_: passed(p) if s == digest.CHECK_SYSTEM else {"stories": [ans([0])]}, datetime(2026, 12, 31, 9, tzinfo=K)
                 run.update_day("2026-12-31", [], now, cfg, gen, 1, {}); self.assertEqual(json.loads(f.read_text())["stories"], ["전"])
                 run.update_day("2026-12-31", [], now, cfg, gen, 5, {}); self.assertEqual(len(json.loads(f.read_text())["stories"][0]["sources"]), 2)
             finally: run.DATA, run.STATE, run.BATCH = keep
@@ -195,6 +203,47 @@ class Limit(unittest.TestCase):
         s, _ = digest.apply([], a, {"stories": [ans([0], title="엔비디아가 새 반도체를 공개했다", region="국외", category="반도체")]}, lambda: "x")
         self.assertEqual(s[0]["region"], "AI")
 
+class Proof(unittest.TestCase):
+    """새 사건은 기사와 대어 본 뒤에만 싣는다."""
+    A = [art(1, "KBS", "연총 \"연구 중단 없어야\"", "연총은 31일 공공기관 지방 이전에 연구 중단이 없어야 한다고 밝혔다."), art(2, "SBS", "연총, 공공기관 이전에 연구 중단 우려")]
+    def new(self, **k):
+        return digest.apply([], self.A, {"stories": [ans([0, 1], category="정책", title="연총이 공공기관 이전에 연구 중단이 없어야 한다고 밝혔다.", summary="연구 중단 우려가 나왔다. 정부가 예산을 늘리기로 했다.", **k)]}, lambda: "n")[0]
+    def test_new_story_waits_for_proof(self):
+        s = self.new(); self.assertEqual(digest.publishable(s), []); self.assertEqual(len(digest.publishable(s, held=True)), 1)
+        digest.fix(s, passed(digest.check_prompt("d", s), bad=["정부가 예산을 늘리기로 했다."]))
+        self.assertEqual(len(digest.publishable(s)), 1); self.assertEqual(s[0]["summary"], "연구 중단 우려가 나왔다.")
+    def test_wrong_title_without_good_fix_is_never_shown(self):
+        s = self.new()
+        for _ in range(digest.HELD_TRIES):
+            self.assertTrue(digest.check_batch(s, 5)); digest.fix(s, passed("[E1]", fits=False, title="정부가 99조 원을 쓴다."))
+        self.assertEqual(digest.publishable(s), []); self.assertEqual(digest.check_batch(s, 5, all_=True), [])
+    def test_skipped_answer_does_not_hide_a_story_forever(self):
+        s = self.new()
+        for _ in range(3): self.assertEqual(digest.publishable(s), []); digest.fix(s, {"fixes": []})
+        self.assertEqual(len(digest.publishable(s)), 1)
+    def test_unknown_group_name_is_flagged_and_lead_is_shown(self):
+        s = self.new(); s[0]["title"] = "연구총림이 연구 중단이 없어야 한다고 밝혔다."
+        p = digest.check_prompt("d", s, descs={a["url"]: a["desc"] for a in self.A})
+        self.assertIn("기관 이름이 있다: 연구총림", p); self.assertIn("| 연총은 31일", p); self.assertIn("새 글", p)
+    def test_trial_is_not_a_bill(self):
+        s = self.new(); s[0].update(title="법원이 전직 검사의 혐의를 유죄로 판단했다.", bill_stage="발의")
+        digest.fix(s, passed("[E1]", fits=True, region="국내", category="법안")); self.assertEqual((s[0]["category"], s[0]["bill_stage"]), ("사회", ""))
+        digest.place(s[0], "AI", "사회"); self.assertEqual(s[0]["region"], "국내")
+    def test_new_article_never_overwrites_checked_text(self):
+        s = self.new(); digest.fix(s, passed("[E1]")); old = s[0]["title"]
+        got, _ = digest.apply(s, [art(3, "MBC", "연총 연구 중단 우려에 장관 답변")], {"stories": [ans([0], id="E1", category="정책", title="장관이 연총의 연구 중단 우려에 답변했다.")]}, lambda: "x")
+        self.assertEqual((len(got), got[0]["title"]), (1, old)); self.assertTrue(got[0]["draft"])
+    def test_stray_in_a_pair_is_dropped(self):
+        s = self.new(); s[0]["sources"].append({"outlet": "조선일보", "title": "남궁민, KBS 연기대상 수상", "url": "https://ex.com/z", "time": "2026-12-31T10:00+09:00"}); s[0]["sources"].pop(1)
+        out, _ = digest.fix(s, passed("[E1]")); self.assertEqual([x["outlet"] for x in out], ["조선일보"])
+    def test_old_articles_with_todays_date(self):
+        self.assertTrue(digest.off_season("링 에너지, 4분기 매출 6690만 달러 기록", 12)); self.assertFalse(digest.off_season("삼성전자 4분기 실적 전망", 12))
+        self.assertFalse(digest.off_season("나이키 3분기 매출 증가", 12)); self.assertFalse(digest.off_season("삼성전자 4분기 매출 90조", 1)); self.assertTrue(digest.off_season("콜버스 2분기 순손실", 12))
+        g = lambda t, c="사회": {"category": c, "title": t, "importance": 4, "region": "국내", "updated": "x", "sources": [{"outlet": "채널A", "title": t, "url": "https://news.google.com/x", "time": "x"}]}
+        s = [g("‘한동훈 몸싸움’ 정진웅, 독직폭행 혐의로 기소", "정치"), g("한은, 기준금리 인상 결정", "경제")]
+        run.check_trends("2026-12-31", s, lambda t, d: ["한동훈과 몸싸움 정진웅 차장검사 독직폭행 혐의로 기소 - KBS", "한은, 기준금리 동결"], pause=0, log=lambda *_: None)
+        self.assertEqual([x["old"] for x in s], [True, False]); self.assertEqual(digest.publishable(s), [s[1]])
+
 class Run(unittest.TestCase):
     def setUp(self):
         self.t = tempfile.TemporaryDirectory(); p = Path(self.t.name)
@@ -208,7 +257,7 @@ class Run(unittest.TestCase):
         late = [art(3, "MBC", "국회 예산안 통과", day=30, hour=23)]
         n31 = [art(4, "KBS", "국회 예산안 통과", hour=0), art(5, "SBS", "국회 예산안 통과", hour=0)]
         calls = []
-        gen = lambda s, p, c, **_: (calls.append(p), {"stories": [ans(list(range(p.count("\n0. ") + p.count("\n1. "))))], "merges": []})[1]
+        gen = lambda s, p, c, **_: passed(p) if s == digest.CHECK_SYSTEM else (calls.append(p), {"stories": [ans(list(range(p.count("\n0. ") + p.count("\n1. "))))], "merges": []})[1]
         run.main(datetime(2026, 12, 30, 21, tzinfo=K), lambda *_, **k: a30, gen)
         self.assertFalse(self.day(30)["closed"])
         run.main(datetime(2026, 12, 31, 0, 7, tzinfo=K), lambda *_, **k: a30 + n31, gen)
@@ -223,7 +272,7 @@ class Run(unittest.TestCase):
         arts = [art(1, "KBS", "국회 예산안 통과"), art(2, "SBS", "국회 예산안 통과")]
         def down(*_, **k): raise gemini.Unavailable("x")
         run.main(datetime(2026, 12, 31, 9, tzinfo=K), lambda *_, **k: arts, down); self.assertEqual(self.day(31)["stories"], [])
-        run.main(datetime(2026, 12, 31, 10, tzinfo=K), lambda *_, **k: arts, lambda *_: {"stories": [ans([0, 1])], "merges": []})
+        run.main(datetime(2026, 12, 31, 10, tzinfo=K), lambda *_, **k: arts, lambda s, p, c, **_: passed(p) if s == digest.CHECK_SYSTEM else {"stories": [ans([0, 1])], "merges": []})
         self.assertEqual(len(self.day(31)["stories"]), 1)
 
     def test_day_is_not_closed_before_final_check(self):
@@ -233,7 +282,7 @@ class Run(unittest.TestCase):
             if s == digest.CHECK_SYSTEM:
                 seen.append(k["careful"])
                 if broken[0]: raise gemini.Unavailable("x")
-                return {"fixes": []}
+                return passed(p)
             return {"stories": [ans(list(range(p.count("<"))))], "merges": []}
         go = lambda *t: run.main(datetime(2026, 12, *t, tzinfo=K), lambda *_, **k: a30, gen)
         go(30, 21); go(31, 2); self.assertFalse(self.day(30)["closed"])
@@ -242,6 +291,7 @@ class Run(unittest.TestCase):
         arts = [art(1, "KBS", "부산 앞바다서 여객선 침몰"), art(2, "SBS", "부산 앞바다 여객선 침몰…수색"), art(3, "MBC", "겨울 간식 붕어빵 인기 이야기")]
         notes = []
         def gen(s, p, c, **_):
+            if s == digest.CHECK_SYSTEM: return passed(p)
             notes.append("다시" in p or run.AGAIN in p)
             return {"stories": [ans([0, 1], title="부산 앞바다에서 여객선이 침몰했다")] if run.AGAIN in p else [], "merges": []}
         run.main(datetime(2026, 12, 31, 9, tzinfo=K), lambda *_, **k: arts, gen)
@@ -255,7 +305,7 @@ class Run(unittest.TestCase):
             asked.append(day); d = int(day[-2:]) if day else 31
             return [art(d * 10, "KBS", "국회 예산안 통과", day=d), art(d * 10 + 1, "SBS", "국회 예산안 통과", day=d)]
         for h in (9, 10, 11):
-            run.main(datetime(2026, 12, 31, h, tzinfo=K), collect, lambda *_: {"stories": [ans([0, 1])], "merges": []})
+            run.main(datetime(2026, 12, 31, h, tzinfo=K), collect, lambda s, p, c, **_: passed(p) if s == digest.CHECK_SYSTEM else {"stories": [ans([0, 1])], "merges": []})
         self.assertEqual(asked, [None, "2026-12-29", None, None])
         self.assertTrue(self.day(29)["closed"] and self.day(30)["closed"]); self.assertEqual(len(self.day(29)["stories"]), 1)
 

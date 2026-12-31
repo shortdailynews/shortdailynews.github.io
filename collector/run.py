@@ -9,11 +9,11 @@ import digest, feeds, gemini, reactions
 STORE = Path(os.environ.get("HARU_STORE") or Path(__file__).resolve().parent.parent / "store")
 DATA, STATE = STORE / "data", STORE / "state"
 BATCH = 60        # 한 번에 많이 주면 AI가 기사 번호를 헷갈린다
-MAX_CALLS = 18     # 한 번에 부르는 AI 횟수 상한. 하루 무료 한도를 지키기 위한 값
-CHECK_BATCH = 12  # 한 번에 검수할 사건 수
+MAX_CALLS = 24     # 한 번에 부르는 AI 횟수 상한. 하루 무료 한도를 지키기 위한 값
+CHECK_BATCH = 24  # 한 번에 검수할 사건 수
 CHECK_WAIT = 6   # 새로 쓰인 사건이 이만큼 쌓이면 검수한다. 마감할 때는 남은 것을 모두 검수한다
 REWORD_BATCH, REWORD_WAIT = 15, 4     # 기사와 비슷한 문장을 한 번에 몇 건씩, 몇 건부터 고칠지
-TRENDS = 10       # 한 번에 옛 소식인지 확인할 유행 수
+TRENDS = 10       # 한 번에 옛 소식인지 확인할 사건 수
 TRIES = 12        # 지난날을 채울 때 구글이 막으면 몇 번까지 이어서 물을지
 RECHECKS = 3      # 버려진 기사를 다시 묻는 횟수
 MAX_SECONDS = 14 * 60   # GitHub이 작업을 끊기 전에 스스로 멈추고 저장한다. 남은 기사는 다음에 읽는다
@@ -48,22 +48,24 @@ STARTED = time.monotonic()
 
 
 def check_trends(day, stories, find, pause=2, log=print):
-    """유행 소식이 옛 기사를 다시 올린 것인지 확인한다. 확인하기 전에는 싣지 않는다."""
+    """유행이나 구글에서 찾은 기사 하나뿐인 소식이 옛 기사를 다시 올린 것인지 확인한다. 확인하기 전에는 싣지 않는다."""
     for s in stories:
         if s["category"] in ("연예", "문화") and digest.TREND.search(s["title"]):
             s["category"] = "유행"
-    todo = [s for s in stories if s["category"] == "유행" and not s.get("fresh")]
+    todo = [s for s in stories if (s["category"] == "유행" or digest.title_only(s)) and not s.get("fresh")]
+    todo.sort(key=lambda s: s["category"] != "유행")
     for s in todo:      # 여러 언론사가 함께 다뤘으면 오늘 소식이다
         s["fresh"] = len({x["outlet"] for x in s["sources"]}) > 1
     todo = [s for s in todo if not s["fresh"]]
     for s in todo[:TRENDS]:
         try:
-            s["old"] = any(digest.repeated(x["title"], find(x["title"], day)) for x in s["sources"][:2])
+            share = 0.5 if s["category"] == "유행" else 0.8       # 다른 분야는 비슷한 일이 되풀이되므로 제목이 거의 같을 때만 옛 기사로 본다
+            s["old"] = any(digest.off_season(x["title"], int(day[5:7])) or digest.repeated(x["title"], find(x["title"], day), share) for x in s["sources"][:2])
         except Exception as e:      # 구글이 막으면 다음 실행에 이어서 확인한다
-            log(f"유행 확인을 멈춤: {type(e).__name__} {getattr(e, 'code', '')}")
+            log(f"옛 소식 확인을 멈춤: {type(e).__name__} {getattr(e, 'code', '')}")
             return
         s["fresh"] = True
-        log(f"유행 {'옛 소식이라 뺌' if s['old'] else '확인'}: {s['title']}")
+        log(f"{'옛 소식이라 뺌' if s['old'] else '오늘 소식 확인'}: {s['title']}")
         time.sleep(pause)
 
 
@@ -78,11 +80,12 @@ def update_day(day, articles, now, config, generate, budget, health, closing=Fal
     print(f"{day}: 새 기사 {len(todo)}건, 밀린 기사 {len(left)}건")
     todo = digest.arrange(list({**left, **{a["id"]: a for a in todo}}.values()))
     ok = True
+    descs = {a["url"]: a["desc"] for a in articles if a["desc"]}      # 검수할 때 근거로 보여 준다. 저장하지는 않는다
 
     def ask(batch, note=""):
         nonlocal budget, ok
         budget -= 1
-        view = digest.publishable(state["stories"]) if note else []
+        view = digest.publishable(state["stories"], held=True) if note else []
         view += [s for s in digest.relevant(state["stories"], batch) if s not in view]
         try:
             answer = generate(digest.SYSTEM, digest.build_prompt(day, view, batch, note), digest.SCHEMA)
@@ -105,20 +108,20 @@ def update_day(day, articles, now, config, generate, budget, health, closing=Fal
         """글과 기사가 맞는지 다시 읽힌다. 한 사건에 다른 일이 섞이거나 옛 소식이 글을 덮어쓰는 것을 잡는다."""
         nonlocal budget
         while budget > 0 and time.monotonic() - STARTED < MAX_SECONDS:
-            shown = digest.publishable(state["stories"])
-            if sum(map(digest.grown, shown)) < least:
+            shown = digest.publishable(state["stories"], held=True)
+            if sum(map(digest.grown, shown)) < (1 if any(s.get("held") for s in shown) else least):
                 return
             batch = digest.check_batch(shown, CHECK_BATCH, all_=closing)
             if not batch:
                 return
             budget -= 1
             try:
-                answer = generate(digest.CHECK_SYSTEM, digest.check_prompt(day, batch, state["stories"]), digest.CHECK_SCHEMA, careful=closing)     # 더 똑똑한 모델은 무료 횟수가 적어 마감할 때만 쓴다
+                answer = generate(digest.CHECK_SYSTEM, digest.check_prompt(day, batch, state["stories"], descs), digest.CHECK_SCHEMA, careful=closing)     # 더 똑똑한 모델은 무료 횟수가 적어 마감할 때만 쓴다
             except gemini.Unavailable as e:
                 print(f"::warning::검수를 못 했습니다. 다음 실행 때 다시 합니다. ({e})")
                 return
-            before = {s["id"]: s["title"] for s in batch}
-            out, gone = digest.fix(batch, answer, state["stories"])
+            before = {s["id"]: (s["title"], s["summary"]) for s in batch}
+            out, gone = digest.fix(batch, answer, state["stories"], descs)
             state["stories"] = [s for s in state["stories"] if s["id"] not in gone]
             for x in out:
                 a = unpack({**x, "id": feeds.article_id(x["outlet"], x["title"])})
@@ -130,8 +133,13 @@ def update_day(day, articles, now, config, generate, budget, health, closing=Fal
                 s["checked"] = len(s["sources"])
                 if closing:
                     s["final"] = len(s["sources"])
-                if s["title"] != before[s["id"]]:
-                    print(f"  고침: {before[s['id']]} => {s['title']}")
+                title, summary = before[s["id"]]
+                if s["title"] != title:
+                    print(f"  고침: {title} => {s['title']}")
+                elif s["summary"] != summary:
+                    print(f"  설명에서 뺌: {summary} => {s['summary']}")
+                if s.get("held"):
+                    print(f"  아직 싣지 않음: {s['title']}")
             print(f"{day}: {len(batch)}건 검수, 기사 {len(out)}건 떼어 냄, 사건 {len(gone)}건 합침")
 
     if ok and not todo:
@@ -143,8 +151,8 @@ def update_day(day, articles, now, config, generate, budget, health, closing=Fal
             ask(missed, AGAIN)
             if ok:
                 again.update(a["id"] for a in missed)
-    if ok and not todo and closing:
-        check(0)
+    if ok and not todo:
+        check(0 if closing else CHECK_WAIT)
     while ok and budget > 1 and time.monotonic() - STARTED < MAX_SECONDS:      # 기사와 너무 비슷한 문장을 새로 쓴다
         batch = digest.too_close(digest.publishable(state["stories"]), REWORD_BATCH)
         if not batch or (len(batch) < REWORD_WAIT and not closing):
@@ -163,7 +171,11 @@ def update_day(day, articles, now, config, generate, budget, health, closing=Fal
     for s in state["stories"]:
         if digest.title_only(s):
             s["summary"] = ""
-    checked = not closing or not digest.check_batch(digest.publishable(state["stories"]), 1, all_=True)
+    checked = not closing or not digest.check_batch(digest.publishable(state["stories"], held=True), 1, all_=True)
+    if closing and force and not (ok and checked):       # AI가 하루 종일 멈췄을 때만 검수하지 못한 사건을 그대로 싣는다
+        for s in state["stories"]:
+            if not s.get("tries"):
+                s.pop("held", None)
     done = ok and not todo and checked
     shown = digest.publishable(state["stories"])
     book = digest.roles(health.get("roles"))

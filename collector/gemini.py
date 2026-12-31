@@ -97,7 +97,7 @@ def generate(system, user, schema, log=print, careful=False, think=False):
     raise Unavailable("쓸 수 있는 모델이 없음")
 
 
-def see(system, parts, schema):
+def see(system, parts, schema, model=MODELS[0]):
     """영상이나 짧은 글을 묻는다. 붐비면 두 번까지 다시 묻는다. 덤으로 하는 일이라 다른 모델의 무료 횟수를 쓰지 않는다."""
     body = {
         "systemInstruction": {"parts": [{"text": system}]}, "contents": [{"role": "user", "parts": parts}],
@@ -105,7 +105,7 @@ def see(system, parts, schema):
                              "responseMimeType": "application/json", "responseSchema": schema}}
     for wait in (10, 20, None):
         try:
-            res = _request(f"models/{MODELS[0]}:generateContent", body)
+            res = _request(f"models/{model}:generateContent", body)
             break
         except urllib.error.HTTPError as e:
             if e.code not in (500, 503) or wait is None:

@@ -81,20 +81,7 @@ function reactions(s) {
     el("p", { className: "note", textContent: trend ? "누르면 검색 결과가 열립니다. 이 사이트가 고른 영상이 아닙니다." : "AI가 영상을 보고 골랐습니다. 영상 속 말이 사실인지는 확인되지 않았습니다." }), list);
 }
 
-// 정리노트의 줄. 화살표는 눈에 띄게 하고, 소리로 듣는 사람에게는 '다음'으로 읽어 준다
-function points(rows, name) {
-  return el("ul", { className: name }, ...rows.map((row) => {
-    const li = el("li");
-    String(row).split("→").forEach((part, i) => {
-      if (i) li.append(" ", el("span", { className: "to", ariaHidden: "true", textContent: "→" }), el("span", { className: "sr", textContent: "다음" }), " ");
-      li.append(part.trim());
-    });
-    return li;
-  }));
-}
-
 function story(s, broadcasters) {
-  const note = Array.isArray(s.note?.core) && s.note.topic ? s.note : null;
   const list = el("ul");
   const names = [...new Set(s.sources.map((x) => x.outlet))];
   for (const name of names) {      // 언론사마다 한 줄. 기사가 여럿이면 올라온 시각마다 원문으로 잇는다
@@ -102,14 +89,14 @@ function story(s, broadcasters) {
     list.append(el("li", {}, el("b", { textContent: name }), ...mine.flatMap((x, i) => [i ? ", " : "", link(x.url, `${clock(x.time)} 원문`.trim())])));
   }
   const node = el("article", {},
-    el("h3", {}, el("span", { className: "cat", textContent: `[${s.category}]` }), " " + (note?.topic ?? s.title)));
-  if (note) node.append(points(note.core, "core"));
+    el("h3", {}, el("span", { className: "cat", textContent: `[${s.category}]` }), " " + (s.head || s.title)));
+  if (s.head) node.append(el("p", { className: "gist", textContent: s.title }));
   const at = when(s.added);
   if (at) node.append(el("p", { className: "added", textContent: `${at}${s.before ? " 이전에" : "에"} 추가됨` }));
   if (s.bill_stage) node.append(el("span", { className: "stage", textContent: s.bill_stage }));
   if (names.length === 1) node.append(el("span", { className: "one", textContent: "한 곳만 보도" }));
   node.append(omr(broadcasters, s.sources));
-  const more = note ? (note.more?.length ? [points([].concat(note.more), "more")] : []) : (s.summary || "").split(/(?<=다\.)\s+/).filter(Boolean).map((x) => el("p", { textContent: x }));
+  const more = String(s.summary || "").split(/(?<=다\.)\s+/).filter(Boolean).map((x) => el("p", { textContent: x }));
   if (more.length) node.append(el("details", {}, el("summary", { textContent: "설명 더보기" }), ...more));
   node.append(
     el("details", {}, el("summary", { textContent: `출처 더보기 (${names.slice(0, 3).join(", ")}${names.length > 3 ? ` 외 ${names.length - 3}곳` : ""})` }), list));
@@ -122,7 +109,7 @@ function story(s, broadcasters) {
 function trend(name, { list, at }) {
   const rows = list.filter((t) => /^[\w-]{11}$/.test(t.id) && t.tag && t.what).map((t) => {
     const tag = encodeURIComponent(t.tag);
-    return el("li", {}, el("b", { textContent: `#${t.tag}` }), el("span", { className: "what", textContent: t.what }),
+    return el("li", {}, el("b", { textContent: t.name || t.tag }), el("span", { className: "what", textContent: t.what }),
       el("span", { className: "note", textContent: `이레 동안 찾은 영상 ${Number(t.count)}개, 조회수 합계 ${Number(t.views).toLocaleString("ko-KR")}회` }),
       el("span", { className: "go" }, link("https://www.youtube.com/watch?v=" + t.id, "가장 많이 본 영상"), link("https://www.tiktok.com/tag/" + tag, "틱톡에서 보기"), link(`https://www.instagram.com/explore/tags/${tag}/`, "인스타그램에서 보기")));
   });
@@ -131,7 +118,7 @@ function trend(name, { list, at }) {
     el("h3", {}, el("span", { className: "cat", textContent: "[유행]" }), ` ${name === "국내" ? "한국" : "해외"} 짧은 영상에서 많이 보는 챌린지와 밈 ${rows.length}가지`),
     el("p", { className: "added", textContent: `${when(at)} 기준` }),
     el("ol", { className: "trends" }, ...rows),
-    el("details", {}, el("summary", { textContent: "어떻게 골랐나요" }), el("p", { className: "note", textContent: "유튜브 짧은 영상에서 서로 다른 채널 셋 이상이 쓴 해시태그를 조회수 순으로 골랐습니다. 설명은 AI가 대표 영상과 제목을 보고 적었습니다. 틱톡과 인스타그램 링크는 같은 해시태그를 모아 보는 화면이고, 로그인을 요구하거나 영상이 없을 수 있습니다." })));
+    el("details", {}, el("summary", { textContent: "어떻게 골랐나요" }), el("p", { className: "note", textContent: "지난 이레 동안 유튜브에 올라온 짧은 영상의 제목에서, 서로 다른 채널 둘 이상이 쓴 챌린지와 밈의 이름을 찾아 많이 쓰인 순으로 골랐습니다. 설명은 AI가 대표 영상과 제목을 보고 적었습니다. 틱톡과 인스타그램 링크는 같은 이름의 해시태그를 모아 보는 화면이고, 로그인을 요구하거나 영상이 없을 수 있습니다." })));
   node.dataset.id = "trend-" + name;
   return node;
 }

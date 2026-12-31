@@ -46,12 +46,6 @@ h2 small { display: block; font-size: .75rem; font-weight: 400; color: var(--sof
 article { content-visibility: auto; contain-intrinsic-size: auto 14rem; padding: 1.25rem 0 1.4rem; border-bottom: 1px solid var(--line); }
 article:last-child { border-bottom: 0; }
 h3 { font-size: 1.1875rem; font-weight: 600; line-height: 1.55; margin: 0 0 .7rem; }
-article ul.core, article ul.more { list-style: none; margin: -.25rem 0 .75rem; padding: 0; line-height: 1.55; }
-article ul.core li, article ul.more li { position: relative; padding: .12rem 0 .12rem 1rem; }
-article ul.core li::before, article ul.more li::before { content: ""; position: absolute; left: .1rem; top: .82em; width: .4rem; height: .4rem; border-radius: 50%; background: var(--line); }
-article ul.core { font-size: 1.0625rem; font-weight: 600; }
-article ul.more { margin-top: .1rem; }
-.to { color: var(--print); font-weight: 600; }
 .cat { color: var(--print); margin-right: .15em; }
 .stage { display: inline-block; font-size: .8125rem; font-weight: 600; line-height: 1.5; border: 1.5px solid var(--print); color: var(--print); border-radius: .25rem; padding: 0 .4rem; margin: 0 0 .4rem; }
 .one { display: block; font-size: .8125rem; color: var(--soft); margin: -.4rem 0 .4rem; }

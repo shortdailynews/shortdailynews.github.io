@@ -2,7 +2,7 @@ import json, re, sys, tempfile, unittest
 from datetime import datetime
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent / "collector"))
-import dates, digest, feeds, gemini, notes as noting, run
+import dates, digest, feeds, gemini, run
 
 K = feeds.KST
 feeds.dates_of = lambda d, real=feeds.dates_of: real(d) if d == "a.kr" else []      # 시험 중에는 언론사에 접속하지 않는다
@@ -21,7 +21,6 @@ def proven(prompt, **k):
         out += [{"id": re.match(r"\[(E\d+)", part)[1], "s": int(n), "quote": re.search(r"^- (.*?)(?: \||$)", part, re.M)[1], "extra": "", "why": "맞음", "fixed": "", **k.get(f"S{n}", {})} for n in re.findall(r"^S(\d+):", part, re.M)]
     return {"checks": out}
 def judge(system, prompt):
-    if system == noting.SYSTEM: return {"notes": []}
     return passed(prompt) if system == digest.CHECK_SYSTEM else proven(prompt) if system == digest.PROVE_SYSTEM else None
 def shown(stories):
     digest.fix(stories, passed(digest.check_prompt("d", stories)))
@@ -454,10 +453,10 @@ class Hostile(unittest.TestCase):
             else: os.environ["YOUTUBE_API_KEY"] = keep
 
     def test_reword_keeps_facts(self):
-        def mk(): return {"note_tries": 3, "category": "국제", "title": "중국이 남중국해 스카버러 암초의 첫 생태조사 보고서 12건을 공개했다.", "summary": "", "sources": [{"title": "중국, 남중국해 스카버러 암초 첫 생태조사 보고서 12건 공개", "url": "u"}]}
+        def mk(): return {"category": "국제", "title": "중국이 남중국해 스카버러 암초의 첫 생태조사 보고서 12건을 공개했다.", "summary": "", "sources": [{"title": "중국, 남중국해 스카버러 암초 첫 생태조사 보고서 12건 공개", "url": "u"}]}
         yes = lambda text: {"checks": [{"n": 0, "same": True, "natural": True, "neutral": True}]}
         s = mk()
-        self.assertEqual(digest.too_close([s, {**mk(), "category": "정치"}], 9), [s])
+        self.assertEqual(digest.too_close([s, {**mk(), "summary": "파장이 크다."}], 9), [{**mk(), "summary": "파장이 크다."}])
         good = "스카버러 암초를 처음 생태조사한 보고서 12건이 중국에 의해 남중국해에서 공개됐다."
         for title in ("스카버러 암초를 처음 생태조사한 보고서 13건이 중국에 의해 남중국해에서 공개됐다.", "중국이 남중국해 스카버러 암초 생태조사 보고서 12건을 공개하지 않았다.",
                       "일본이 새 배 12척을 만들었다.", good.replace("공개됐다", "전격 공개됐다"), good + " http://a.com.", 3, None):
@@ -473,11 +472,6 @@ class Hostile(unittest.TestCase):
             self.assertEqual(digest.reword([s], {"stories": [{"id": "E1", "title": good, "summary": ""}]}, lambda text: no), [])
             self.assertEqual(s["title"], mk()["title"])
         for bad in (None, [], {"stories": 3}): self.assertEqual(digest.reword([mk()], bad, yes), [])
-    def test_copied_summary_is_noticed(self):
-        lead = "서울시는 내년부터 청년 월세 지원 대상을 소득 기준 완화와 함께 두 배로 늘린다고 31일 밝혔다."
-        self.assertTrue(digest.copied(lead, [lead + " 더 많은"]))
-        self.assertFalse(digest.copied("월세를 지원받는 청년이 내년에 두 배가 된다. 서울시가 소득 문턱을 낮춘 결과다.", [lead]))
-
     def test_trend_feeds_ask_by_topic_and_rest(self):
         import urllib.parse
         from datetime import datetime, timedelta
@@ -549,57 +543,19 @@ class Hostile(unittest.TestCase):
         yes = lambda t: {"checks": [{"n": 0, "diff": "", "same": True, "natural": True, "neutral": True}]}
         self.assertEqual(digest.reword([dict(s)], {"stories": [{"id": "E1", "title": "보스턴이 시카고를 꺾고 13연승 돌풍을 질주했다.", "summary": ""}]}, yes), [])
         self.assertEqual(len(digest.reword([s], {"stories": [{"id": "E1", "title": "보스턴이 시카고를 꺾고 13연승을 했다.", "summary": ""}]}, yes)), 1); self.assertEqual(digest.too_close([s], 9), [])
-    def test_closed_day_is_polished_once(self):
-        with tempfile.TemporaryDirectory() as d:
-            keep = run.DATA; run.DATA = Path(d); f = Path(d) / "2026-12-30.json"
-            mk = lambda t, src: {"id": t, "region": "국내", "category": "경제", "title": t, "sources": [{"outlet": "KBS", "title": src, "url": "https://e/1", "time": "2026-12-30T10:00+09:00"}]}
-            f.write_text(json.dumps({"date": "2026-12-30", "closed": True, "stories": [mk("유가가 3% 급등했다.", "아주 다른 제목입니다"), mk("보스턴 구단이 안방에서 13연승을 질주했다.", "또 다른 말")]}))
-            calls = []
-            def gen(system, prompt, schema, **k):
-                calls.append(1); return {"stories": [{"id": "E1", "title": "보스턴 구단이 안방에서 13연승을 했다.", "summary": ""}]} if system == digest.REWORD_SYSTEM else {"checks": [{"n": 0, "diff": "", "same": True, "natural": True, "neutral": True}]}
-            try: run.polish(gen, 10); run.polish(gen, 10); got = json.loads(f.read_text())
-            finally: run.DATA = keep
-        self.assertEqual([s["title"] for s in got["stories"]], ["유가가 3% 상승했다.", "보스턴 구단이 안방에서 13연승을 했다."]); self.assertNotIn("title", got["stories"][0]["sources"][0]); self.assertEqual(len(calls), 2)
     def test_everyone_just_said_it(self):
         for x, y in (("김 대표는 새 시대를 열겠다는 의지를 드러냈다.", "김 대표는 새 시대를 열겠다고 말했다."), ("장 대표가 법치를 지키겠다고 강조했다.", "장 대표가 법치를 지키겠다고 말했다."), ("의혹이 있다고 주장했다.", "의혹이 있다고 주장했다."), ("그는 '꼭 지키겠다고 강조했다.'라고 적었다.", "그는 '꼭 지키겠다고 강조했다.'라고 적었다.")):
             self.assertEqual(digest.evenly(x), y)
-    NOTE = {"topic": "서울 아파트 전셋값", "core": ["98주 상승 → 보합"], "more": ["매매가격: 5주 연속 하락"]}
-    def flat(self, **k):
-        return {"id": "a", "region": "국내", "category": "부동산", "title": "서울 아파트 전셋값 상승세가 98주 만에 멈추고 보합세로 전환됐다.", "summary": "매매가격은 5주 연속 하락세를 이어갔다.", **k}
-    def test_note_must_say_the_same(self):
-        s = self.flat(); self.assertEqual(noting.wrong(s, self.NOTE), "")
-        for k in ({"core": ["보합"]}, {"core": ["98주 상승 → 3% 하락"]}, {"core": ["98주 상승 → 보합됐다"]}, {"core": []}, {"core": ["98주 상승 → 금리 때문에 보합"]}, {"more": ["자세히: evil.com"]}, {"core": ["98주 상승 → '빨간불' 보합"]}, {"topic": ""}):
-            self.assertTrue(noting.wrong(s, {**self.NOTE, **k}), k)
-        s = {"title": "김민석 대표가 배임 의혹을 받는 의원을 제명하지 않겠다고 밝혔다.", "summary": ""}
-        self.assertEqual(noting.wrong(s, {"topic": "김민석 대표 발언", "core": ["배임 의혹 의원 제명 안 함"], "more": []}), "")
-        for core in ("배임 의혹 의원 제명", "배임한 의원 제명 안 함"): self.assertTrue(noting.wrong(s, {"topic": "김민석 대표 발언", "core": [core], "more": []}))
-    def test_note_needs_a_second_yes(self):
-        for yes in (True, False):
-            s = self.flat(); asked = []
-            def gen(system, prompt, schema):
-                asked.append(prompt)
-                return {"notes": [{"id": "E1", **self.NOTE}, {"id": "E9"}, "x"]} if system == noting.SYSTEM else {"checks": [{"n": 0, "diff": "순서", "same": True, "clear": True, "neutral": yes}]}
-            for _ in range(5):
-                if noting.due([s]): noting.make([s], gen, lambda *_: None)
-            self.assertEqual("note" in s, yes); self.assertEqual(len(asked), 2 if yes else 6); self.assertEqual("fix: 순서" in asked[-2], not yes)
-            s["title"] = "바뀐 글이다."; self.assertEqual(len(noting.due([s])), 1); self.assertNotIn("note", s)
-        for v in (None, 3, "x", [], {}, [None], {"notes": [{"id": "E1", "topic": 3, "core": "x", "more": [3]}]}):
-            self.assertEqual(noting.make([self.flat()], lambda *_: v, lambda *_: None), 0)
-    def test_closed_day_turns_into_notes_once(self):
-        with tempfile.TemporaryDirectory() as d:
-            keep, run.DATA, run.note_calls = run.DATA, Path(d), 10; f = Path(d) / "2026-12-30.json"; calls = []
-            f.write_text(json.dumps({"date": "2026-12-30", "closed": True, "stories": [self.flat(sources=[])]}))
-            def gen(system, prompt, schema):
-                calls.append(1); return {"notes": [{"id": "E1", **self.NOTE}]} if system == noting.SYSTEM else {"checks": [{"n": 0, "same": True, "clear": True, "neutral": True}]}
-            try: run.note_past(gen); run.note_past(gen); got = json.loads(f.read_text())
-            finally: run.DATA = keep
-        self.assertEqual(got["stories"], [{"id": "a", "region": "국내", "category": "부동산", "note": self.NOTE, "sources": []}]); self.assertEqual((len(calls), got["noted"]), (2, True))
+    def test_headline_comes_from_a_fair_article(self):
+        mk = lambda c, *ts: {"category": c, "title": "국회가 본회의에서 예산안 12건을 처리했다.", "summary": "", "sources": [{"outlet": "연합뉴스", "title": t, "url": "u"} for t in ts]}
+        good = "[속보] 국회, 본회의에서 예산안 12건 처리(종합)"
+        self.assertEqual(digest.head(mk("정치", "예산안 12건 강행 처리한 국회 본회의", "국회 본회의, 예산안 13건 처리", "손흥민 본머스전 두 골", good)), "국회, 본회의에서 예산안 12건 처리")
+        for bad in ("국회 본회의 예산안 12건 처리에 '날치기'", "Parliament passes 12 budget bills", "국회 본회의서 예산안 12건 처리…", "국회, 본회의에서 예산안 12건 처리?", ""):
+            self.assertEqual(digest.head(mk("정치", bad)), "", bad)
     def test_awkward_or_leaning_rewrite_is_refused(self):
         mk = lambda: {"id": "a", "category": "스포츠", "title": "보스턴이 시카고를 꺾고 13연승을 질주했다.", "summary": "", "sources": [{"title": "다른 제목", "url": "u"}]}
         new = {"stories": [{"id": "E1", "title": "보스턴이 시카고를 꺾고 13연승을 했다.", "summary": ""}]}
         for k in ("same", "natural", "neutral"): self.assertEqual(digest.reword([mk()], new, lambda t: {"checks": [{"n": 0, "diff": "", "same": True, "natural": True, "neutral": True, k: False}]}), [])
-        close = {**mk(), "category": "정치", "title": "국회가 예산안 12건을 처리했다.", "sources": [{"title": "국회, 예산안 12건 처리했다", "url": "u"}]}
-        self.assertEqual(digest.too_close([close], 9), []); self.assertEqual(digest.too_close([{**close, "category": "경제"}], 9), []); self.assertEqual(len(digest.too_close([{**close, "category": "경제", "note_tries": 3}], 9)), 1)
     def test_free_limits(self):
         import io, urllib.error
         naps, calls, keep = [], [], (gemini._request, gemini.time.sleep)
@@ -670,7 +626,7 @@ class Hostile(unittest.TestCase):
             reactions.refresh_charts(state, now + timedelta(hours=9), boom)
             self.assertIn("국내", state["charts"])
             health, asked = {}, []
-            found = [{"tag": t, "count": 4, "views": 9, "id": "a" * 10 + str(n), "top": 5, "titles": ["x"]} for n, t in enumerate(("가챌린지", "나", "다", "라"))]
+            found = [{"tag": t, "name": t, "count": 4, "views": 9, "id": "a" * 10 + str(n), "titles": ["x"]} for n, t in enumerate(("가챌린지", "나", "다", "라"))]
             find = lambda r, n: asked.append(r) or found
             def busy(*_): raise OSError
             reactions.refresh_trends(health, now, find, busy)
@@ -681,12 +637,12 @@ class Hostile(unittest.TestCase):
             self.assertEqual((len(asked), [t["tag"] for t in health["trends"]["국내"]["list"]], health["tags"]), (2, ["가챌린지"], {}))
             reactions.refresh_trends(health, now + timedelta(hours=8), find, busy)
             self.assertEqual((len(asked), len(health["trends"]["국내"]["list"])), (4, 1))
-            items = [{"id": "v" * 10 + str(n), "snippet": {"title": f"손뼉 춤 #손뼉춤 #shorts {'#혼자' if n else ''}", "channelId": str(n)}, "statistics": {"viewCount": "10"}} for n in range(3)]
+            items = [{"id": "v" * 10 + str(n), "snippet": {"title": f"요즘 유행하는 챌린지 사자 손뼉 챌린지 {'#손뼉챌린지' if n else '혼자 밈'}", "channelId": str(n)}, "statistics": {"viewCount": "10"}} for n in range(3)]
             api, reactions._api = reactions._api, lambda path, **q: [{"id": {"videoId": i["id"]}} for i in items] if path == "search" else items
             reactions.used = {}
-            try: self.assertEqual([(t["tag"], t["count"], t["views"]) for t in reactions.tags("국내", now)], [("손뼉춤", 3, 30)])
+            try: self.assertEqual([(t["tag"], t["count"], t["views"]) for t in reactions.tags("국내", now)], [("사자손뼉챌린지", 3, 30)])
             finally: reactions._api = api
-            self.assertEqual(reactions.used["n"], 2)
+            self.assertEqual(reactions.used["n"], 4)
             reactions.used["n"] = reactions.SEARCHES - reactions.KEEP
             self.assertEqual((reactions._count(reactions.KEEP), reactions._count()), (False, True))
         finally:

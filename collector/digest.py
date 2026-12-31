@@ -456,17 +456,6 @@ def alike(a, b):
     return SequenceMatcher(None, a, b, autojunk=False).ratio()
 
 
-def copied(summary, texts):
-    """설명의 문장이 기사 앞부분을 거의 그대로 옮겼는가."""
-    for one in re.split(r"(?<=다\.)\s", summary):
-        flat = re.sub(r"[^\w]", "", one)
-        for t in texts:
-            body = re.sub(r"[^\w]", "", t)
-            if len(flat) >= 20 and sum(m.size for m in SequenceMatcher(None, flat, body, autojunk=False).get_matching_blocks() if m.size >= 4) >= CLOSE * len(flat):
-                return True
-    return False
-
-
 # 사실이 아니라 느낌을 전하는 말. 따옴표 안의 말은 그 사람이 한 말이므로 두고, 우리 글에서만 뺀다
 LOUD = re.compile(r"논란|파장|비상이 걸|비상 걸|질주|돌풍|직격탄|찬물을|훈풍|휘청|역대급|무려|고공행진|껑충|반\s?토막|먹구름|빨간불|경고등|맹공|맹비난|맹폭|총공세|공세를|저격(?!수|범|총|사건)|일갈|발끈|강행|폭주|술판|민폐|선을 그|눈길을|화제를|충격|쇼크|패닉|참패|압승|날벼락|초토화|강타|곤두박질|치솟|줄줄이|들썩|직격|망언|막말|야합|방탄")
 _CALM = {"폭락": "하락", "급락": "하락", "급하락": "하락", "폭등": "상승", "급등": "상승", "급증": "증가", "폭증": "증가", "급감": "감소"}
@@ -518,10 +507,35 @@ def nearest(s):
 
 
 def too_close(stories, size):
-    """기사와 표현이 너무 비슷한 사건. 같은 글은 한 번만 고쳐 본다."""
-    # 사이트에는 정리노트가 나가므로, 노트로 줄이지 못해 문장 그대로 싣는 사건만 본다. 정치와 법안은 비슷한말 하나로도 치우쳐 보일 수 있어, 센 말이 있을 때만 고친다
-    due = [s for s in stories if s.get("worded") != s["title"] and (loud(s) or s["category"] not in ("정치", "법안") and s.get("note_tries", 0) >= 3 and (s.get("copied") or nearest(s)[0] >= CLOSE))]
-    return due[:size]
+    """자극적인 말이 든 사건. 같은 글은 한 번만 고쳐 본다."""
+    return [s for s in stories if s.get("worded") != s["title"] and loud(s)][:size]
+
+
+_MARK = re.compile(r"^(?:\s*[\[(<【〈][^\])>】〉]{1,20}[\])>】〉])+\s*|\s*[\[(<【〈][^\])>】〉]{1,20}[\])>】〉]\s*$|\s+[-|]\s+[^-|]{2,20}$")
+# 제목에서만 거르는 말. 글쓴이의 느낌이나 편이 드러난다
+_SPIN = re.compile(r"어떡|어쩌나|될까|할까|일까|구렁텅이|절망|극우|극좌|최악|초유|굴욕|완파|민낯|꼼수|황당|뻔뻔|분통|눈물|결국|뒤집기|유턴|몰락|추락하|위기에|드디어|가까스로|독주|폭탄|전쟁터|아수라장|충돌\s?격화")
+WIRE = {"연합뉴스", "뉴시스", "뉴스1", "KBS", "MBC", "SBS", "YTN", "연합뉴스TV", "JTBC", "MBN", "채널A", "TV조선"}
+
+
+def head(s):
+    """굵은 글씨로 보여 줄 기사 제목을 묶인 기사 가운데 고른다. 확인을 마친 요약과 같은 일을 말하고, 요약에 없는 숫자나 자극적인 말이 없는 것만 쓴다. 없으면 빈 글자를 주고 요약의 첫 문장이 제목이 된다."""
+    mine = f"{s['title']} {s.get('summary') or ''}"
+    bits, best = _bits(mine), (0, "")
+    for x in s["sources"]:
+        t = _MARK.sub("", _MARK.sub("", x.get("title") or "")).strip()
+        got = _bits(t)
+        if not 8 <= len(t) <= 90 or len(re.findall(r"[가-힣]", t)) < 5 or t.endswith(("…", "...")) or _LINK.search(t) or "?" in t:
+            continue
+        if LOUD.search(t) or _WILD.search(t) or _SPIN.search(t) or not numbers(t) <= numbers(mine):
+            continue
+        near = len(got & bits) / max(len(got), 1)
+        quotes = bool(re.search("[\"“”'‘’]", t))
+        if near < 0.5 or quotes and s["category"] in ("정치", "법안"):      # 정치 기사 제목의 따옴표는 한쪽 말만 옮긴 것이 많다
+            continue
+        score = near + min(len(got & bits), 20) / 40 - 0.15 * quotes + 0.05 * (x["outlet"] in WIRE)
+        if score > best[0]:
+            best = (score, t)
+    return best[1]
 
 
 def reword_prompt(stories):
@@ -551,7 +565,7 @@ def reword(stories, answer, ask):
                 and len(kept & _bits(new)) >= 0.6 * len(kept)
                 and set(_TINT.findall(new)) <= set(_TINT.findall(old))
                 and set(LOUD.findall(unquoted(new))) <= set(loud(s)) and (not loud(s) or len(LOUD.findall(unquoted(new))) < len(LOUD.findall(unquoted(old))))
-                and (nearest({**s, "title": title})[0] < max(CLOSE, nearest(s)[0]) or s.get("copied") or loud(s))):
+                and (nearest({**s, "title": title})[0] < max(CLOSE, nearest(s)[0]) or loud(s))):
             changed.append((s, title, summary))
     if changed:
         said = ask("\n\n".join(f"{n}.\nold: {s['title']} / {s['summary']}\nnew: {a} / {b}" for n, (s, a, b) in enumerate(changed)))
@@ -562,7 +576,6 @@ def reword(stories, answer, ask):
         s["title"], s["summary"] = a, b
     for s in stories:
         s["worded"] = s["title"]
-        s.pop("copied", None)
     return out
 
 
@@ -740,8 +753,6 @@ def apply(stories, articles, answer, new_id, view=None):
             if not old.get("held") or support(rel, title, every) < support(rel, old["title"], every):
                 old["draft"] = {"title": title, "summary": summary}
                 title, summary = old["title"], old["summary"]
-        if summary != (old or {}).get("summary") and copied(summary, [a["desc"] for a in arts]):
-            s["copied"] = True
         have = {x["url"] for x in s["sources"]}
         s["sources"] += [_source(a) for a in arts if a["url"] not in have]
         imp = r.get("importance")

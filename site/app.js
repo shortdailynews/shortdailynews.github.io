@@ -10,6 +10,10 @@ let shown = "";
 let region = null;                      // 크게 펼친 칸. 넓은 화면에서 비어 있으면 세 칸을 나란히 편다
 const REGIONS = ["국내", "국외", "AI"];
 const wide = matchMedia("(min-width: 60rem)");
+const CATS = ["유행", "정치", "법안", "정책", "경제", "부동산", "투자", "사회", "재난", "의료", "전쟁", "군사", "외교", "국제", "과학·IT", "문화", "연예", "스포츠",
+  "AI 기업", "AI 신모델", "AI 정책", "AI 투자", "AI 발언", "반도체", "기술유출"];
+let cat = null;                         // 고른 카테고리. 그 뉴스를 칸마다 맨 위로 올린다
+let last = null;                        // 지금 화면에 그린 하루치 뉴스
 const places = {};                      // 칸마다 읽던 자리
 let turn = 0;
 
@@ -49,6 +53,7 @@ function reactions(s) {
   if (!s.reaction_query) return null;
   const q = encodeURIComponent(s.reaction_query);
   const list = el("ul");
+  const trend = s.category === "유행";
   for (const v of s.videos ?? []) {
     if (v.note && /^[\w-]{11}$/.test(v.id)) list.append(el("li", {}, link("https://www.youtube.com/watch?v=" + v.id, v.note), ` ${v.channel}`));
   }
@@ -56,8 +61,8 @@ function reactions(s) {
     el("li", {}, link("https://www.tiktok.com/search?q=" + q, "틱톡에서 찾기")),
     el("li", {}, link("https://www.instagram.com/explore/search/keyword/?q=" + q, "인스타그램에서 찾기")),
     el("li", {}, link("https://www.youtube.com/results?search_query=" + q, "유튜브에서 찾기")));
-  return el("details", {}, el("summary", { textContent: "현지 반응 영상" }),
-    el("p", { className: "note", textContent: "AI가 영상을 보고 골랐습니다. 영상 속 말이 사실인지는 확인되지 않았습니다." }), list);
+  return el("details", {}, el("summary", { textContent: trend ? "영상으로 찾아보기" : "현지 반응 영상" }),
+    el("p", { className: "note", textContent: trend ? "누르면 검색 결과가 열립니다. 이 사이트가 고른 영상이 아닙니다." : "AI가 영상을 보고 골랐습니다. 영상 속 말이 사실인지는 확인되지 않았습니다." }), list);
 }
 
 function story(s, broadcasters) {
@@ -75,6 +80,46 @@ function story(s, broadcasters) {
   if (r) node.append(r);
   return node;
 }
+
+function chart(name, list, at) {
+  const items = el("ol", {}, ...list.filter((v) => /^[\w-]{11}$/.test(v.id)).map((v) => el("li", {}, link("https://www.youtube.com/watch?v=" + v.id, v.title), ` ${v.channel}`)));
+  const node = el("article", {},
+    el("h3", {}, el("span", { className: "cat", textContent: "[유행]" }), ` ${name === "국내" ? "한국" : "미국"} 유튜브에서 많이 보는 음악 ${items.children.length}개`),
+    el("p", { className: "note", textContent: `유튜브가 ${clock(at)}에 알려 준 순서입니다.` }),
+    el("details", {}, el("summary", { textContent: "목록 보기" }), items));
+  node.dataset.id = "chart-" + name;
+  return node;
+}
+
+// 카테고리 버튼. 그날 뉴스가 있는 것만 보여 주고, 다시 누르거나 '전체'를 누르면 풀린다
+function buttons(data) {
+  const has = new Set(data.stories.map((s) => s.category));
+  if (data.charts) has.add("유행");
+  if (cat) has.add(cat);
+  const names = [...CATS.filter((c) => has.has(c)), ...[...has].filter((c) => !CATS.includes(c))];
+  const make = (name) => {
+    const b = el("button", { type: "button", textContent: name ?? "전체" });
+    b.setAttribute("aria-pressed", name === cat);
+    b.addEventListener("click", () => choose(name === cat ? null : name));
+    return b;
+  };
+  $("cats").replaceChildren(make(null), ...names.map(make));
+  $("cats").hidden = false;
+}
+
+function choose(name) {
+  const at = [...$("cats").children].indexOf(document.activeElement);
+  cat = name;
+  for (const k of Object.keys(places)) delete places[k];
+  const one = opened();
+  const hits = (r) => count(last, r, cat);
+  if (cat && one && !hits(one)) region = REGIONS.reduce((a, b) => (hits(b) > hits(a) ? b : a));   // 펼친 칸에 없으면 그 뉴스가 많은 칸을 편다
+  draw(last, false);
+  if (at >= 0) $("cats").children[at]?.focus({ preventScroll: true });
+  scrollTo(0, 0);
+}
+
+const count = (data, name, c) => data.stories.filter((s) => s.region === name && s.category === c).length + (c === "유행" && data.charts?.[name]?.length ? 1 : 0);
 
 // 누른 칸만 크게 펴고 나머지는 옆에 좁게 세워 둔다. 넓은 화면에서는 처음에 셋 다 펴고, 펼친 칸을 다시 누르면 셋으로 돌아간다.
 const opened = () => region ?? (wide.matches ? null : REGIONS[0]);
@@ -118,6 +163,8 @@ function arrows() {
 
 function empty(text) {
   $("news").className = "";
+  $("cats").hidden = true;
+  last = null;
   $("news").replaceChildren(el("p", { className: "empty", textContent: text }));
 }
 
@@ -145,21 +192,46 @@ async function show(day, refresh = false) {
   if (!data?.stories.length) {
     return empty(isToday ? "아직 오늘 올라온 뉴스가 없습니다. 새 소식이 모이면 여기에 나타납니다. 왼쪽 화살표를 누르면 어제 뉴스를 볼 수 있습니다." : "이날은 실린 뉴스가 없습니다.");
   }
+  last = data;
+  draw(data, refresh);
+  if (!refresh) {
+    for (const k of Object.keys(places)) delete places[k];
+    scrollTo(0, 0);
+  }
+}
+
+function draw(data, refresh) {
+  buttons(data);
   const open = new Set([...document.querySelectorAll("details[open]")].map((d) => d.dataset.key));
   const parts = [];
   for (const name of REGIONS) {
     const list = data.stories.filter((s) => s.region === name);
-    const button = el("button", { type: "button" }, el("span", {}, name, el("small", { textContent: list.length, title: `뉴스 ${list.length}건` }), el("span", { className: "hint" })));
+    const hits = cat ? count(data, name, cat) : 0;
+    const button = el("button", { type: "button" }, el("span", {}, name, el("small", { textContent: cat ? `${cat} ${hits}` : list.length, title: cat ? `${cat} ${hits}건` : `뉴스 ${list.length}건` }), el("span", { className: "hint" })));
     button.addEventListener("click", () => pick(name));
-    const body = el("div", { className: "list" }, ...(list.length ? list.map((s) => {
+    const nodes = [...list.map((s) => {
       const node = story(s, data.broadcasters);
       node.dataset.id = s.id;
+      node.dataset.cat = s.category;
+      return node;
+    })];
+    if (data.charts?.[name]?.length) {
+      const node = chart(name, data.charts[name], data.charts.at);
+      node.dataset.cat = "유행";
+      const at = nodes.findLastIndex((n) => n.dataset.cat === "유행");
+      nodes.splice(at < 0 ? nodes.length : at + 1, 0, node);
+    }
+    for (const node of nodes) {
       node.querySelectorAll("details").forEach((d, i) => {
-        d.dataset.key = s.id + i;
+        d.dataset.key = node.dataset.id + i;
         d.open = refresh && open.has(d.dataset.key);   // 읽던 중에 갱신돼도 펼친 출처는 그대로 둔다
       });
-      return node;
-    }) : [el("p", { className: "empty", textContent: `이날 실린 ${name} 뉴스가 없습니다.` })]));
+    }
+    const first = nodes.filter((n) => n.dataset.cat === cat), rest = nodes.filter((n) => n.dataset.cat !== cat);
+    const body = el("div", { className: "list" }, ...(!nodes.length ? [el("p", { className: "empty", textContent: `이날 실린 ${name} 뉴스가 없습니다.` })]
+      : !cat ? nodes
+      : [...(first.length ? first : [el("p", { className: "none", textContent: `이날 ${name}에는 ${cat} 뉴스가 없습니다.` })]),
+         ...(rest.length ? [el("p", { className: "rest", textContent: "다른 뉴스" }), ...rest] : [])]));
     const sec = el("section", { className: "region" }, el("h2", {}, button), body);
     sec.dataset.region = name;
     parts.push(sec);
@@ -175,10 +247,6 @@ async function show(day, refresh = false) {
     let tries = 4;     // 화면 밖 뉴스의 높이는 그려진 뒤에야 정해져서 몇 번 나눠 맞춘다
     const keep = () => { scrollBy(0, same.getBoundingClientRect().top - at[1]); if (--tries) requestAnimationFrame(keep); };
     if (same) keep();
-  }
-  if (!refresh) {
-    for (const k of Object.keys(places)) delete places[k];
-    scrollTo(0, 0);
   }
 }
 
@@ -218,6 +286,7 @@ async function refresh() {
 
 $("prev").addEventListener("click", () => { const d = older(); if (d) show(d); });
 $("next").addEventListener("click", () => { const d = newer(); if (d) show(d); });
+$("up").addEventListener("click", () => scrollTo(0, 0));
 $("pick").addEventListener("change", (e) => {
   const d = e.target.value;
   if (DAY.test(d) && d <= today()) show(d); else e.target.value = current;

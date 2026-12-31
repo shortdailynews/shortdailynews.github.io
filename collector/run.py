@@ -20,7 +20,7 @@ CLOSE_HOUR = 1    # 밤늦게 난 기사가 늦게 잡히므로 어제는 새벽
 STALE_HOURS = 6   # AI 요약이 이만큼 멈추면 GitHub이 실패 메일을 보내게 한다
 FORCE_HOUR = 9    # AI가 계속 실패해도 이때는 있는 내용으로 마감한다
 CATCH_UP = 7      # 멈춰 있던 동안 빠진 날을 며칠 전까지 채울지
-AGAIN = ("\n위 새 기사는 처음에 사건으로 묶이지 않았지만 여러 언론사가 다뤘거나 법안, AI, 반도체, 부동산, 금리에 관한 것이다. 한 곳만 다뤘어도 제도나 산업에 영향을 주는 새 소식이면 사건으로 만든다. 이미 있는 사건이면 그 id(E1 같은 것)에 붙이고, "
+AGAIN = ("\n위 새 기사는 처음에 사건으로 묶이지 않았지만 여러 언론사가 다뤘거나 법안, AI, 반도체, 부동산, 금리, 유행에 관한 것이다. 한 곳만 다뤘어도 제도나 산업에 영향을 주는 새 소식이면 사건으로 만든다. 이미 있는 사건이면 그 id(E1 같은 것)에 붙이고, "
          "그날의 주요 뉴스면 새 사건으로 만든다. 그래도 사소하면 버린다. 이미 있는 사건 가운데 같은 사건이 둘 이상으로 나뉘어 있으면 merges로 합친다.")
 
 
@@ -145,6 +145,8 @@ def update_day(day, articles, now, config, generate, budget, health, closing=Fal
     for s in shown:
         s["title"], s["summary"] = digest.fix_roles(s["title"], book), digest.fix_roles(s["summary"], book)
     reactions.attach(shown)
+    if day == now.date().isoformat():       # 지난날에 오늘 순위를 붙이지 않는다
+        reactions.refresh_charts(state, now)
     closed = closing and (done or (force and not (ok and checked)))    # 다 못 읽은 것뿐이면 다음 실행에 이어서 읽고 마감한다
     if closed:
         ids = {s["id"] for s in shown}
@@ -161,6 +163,7 @@ def update_day(day, articles, now, config, generate, budget, health, closing=Fal
         del state["rebuild"]
     write(DATA / f"{day}.json", {
         "date": day, "closed": closed, "updated": now.isoformat(timespec="minutes"), "broadcasters": config["broadcasters"],
+        **({"charts": state["charts"]} if state.get("charts") else {}),
         "stories": [{k: s[k] for k in ("id", "region", "category", "bill_stage", "title", "summary", "sources", "reaction_query", "videos") if s.get(k)}
                     for s in shown]}, compact=True)
     if closed:     # 마감한 날의 작업 기록은 비운다. 기사 목록을 오래 쌓아 두지 않는다

@@ -358,5 +358,43 @@ class Hostile(unittest.TestCase):
         self.assertTrue(digest.copied(lead, [lead + " 더 많은"]))
         self.assertFalse(digest.copied("월세를 지원받는 청년이 내년에 두 배가 된다. 서울시가 소득 문턱을 낮춘 결과다.", [lead]))
 
+    def test_trend_feeds_ask_by_topic_and_rest(self):
+        import urllib.parse
+        from datetime import datetime, timedelta
+        conf = json.loads((Path(run.__file__).parent / "feeds.json").read_text("utf-8"))["feeds"]
+        trend = [f for f in conf if f.get("wide")]
+        self.assertEqual(len(trend), 2)
+        for f in trend:
+            self.assertNotIn("site:", urllib.parse.unquote_plus(feeds.feed_url(f)))
+        self.assertIn("gl=US", feeds.feed_url(trend[1]))
+        now, asked, keep = datetime(2026, 12, 31, 12, tzinfo=feeds.KST), [], feeds.fetch
+        feeds.fetch = lambda f: asked.append(feeds.group(f)) or []
+        try:
+            health = {}
+            for hours in (0, 1, 2):
+                feeds.collect(trend, health=health, now=now + timedelta(hours=hours), log=lambda *_: None, pause=0)
+        finally: feeds.fetch = keep
+        self.assertEqual(sorted(asked), sorted(["유행", "해외 유행"] * 2))       # 한 시간 뒤에는 쉬고 두 시간 뒤에 다시 묻는다
+    def test_trends(self):
+        import os, reactions
+        from datetime import datetime, timedelta
+        one = {"id": "a", "category": "유행", "region": "국내", "importance": 3, "updated": "t", "sources": [{"outlet": "연합뉴스"}], "reaction_query": "q", "title": "t"}
+        self.assertEqual(digest.publishable([one]), [one])
+        now, keep, calls = datetime(2026, 12, 31, 12, tzinfo=feeds.KST), os.environ.get("YOUTUBE_API_KEY"), []
+        os.environ["YOUTUBE_API_KEY"] = "k"
+        try:
+            reactions.attach([one], now, lambda q: calls.append(q), None)
+            self.assertEqual(calls, [])                # 밈에서 현지 목격자를 찾지 않는다
+            state = {}
+            for h, n in ((0, 1), (1, 1), (4, 2)):
+                reactions.refresh_charts(state, now + timedelta(hours=h), lambda: calls.append(1) or {"국내": []})
+                self.assertEqual(len(calls), n)
+            def boom(): raise OSError
+            reactions.refresh_charts(state, now + timedelta(hours=9), boom)
+            self.assertIn("국내", state["charts"])
+        finally:
+            if keep is None: del os.environ["YOUTUBE_API_KEY"]
+            else: os.environ["YOUTUBE_API_KEY"] = keep
+
 if __name__ == "__main__":
     unittest.main()

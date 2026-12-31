@@ -31,6 +31,10 @@
     {"google": {"etnews.com": "전자신문", "zdnet.co.kr": "지디넷코리아", "aitimes.com": "AI타임스", "hankyung.com": "한국경제", "mk.co.kr": "매일경제"},
      "topic": "(AI OR 인공지능 OR 반도체 OR 엔비디아 OR 오픈AI OR 챗GPT OR 제미나이 OR 클로드 OR 머스크)"},
     {"google": {"hankyung.com": "한국경제", "mk.co.kr": "매일경제", "sedaily.com": "서울경제", "edaily.co.kr": "이데일리"},
-     "topic": "(부동산 OR 아파트 OR 금리 OR 법안 OR 세금 OR 투자)"}
+     "topic": "(부동산 OR 아파트 OR 금리 OR 법안 OR 세금 OR 투자)"},
+    {"google": {"kbs.co.kr": "KBS", "imbc.com": "MBC", "sbs.co.kr": "SBS", "jtbc.co.kr": "JTBC", "ytn.co.kr": "YTN", "yonhapnewstv.co.kr": "연합뉴스TV", "yna.co.kr": "연합뉴스", "newsis.com": "뉴시스", "news1.kr": "뉴스1", "mt.co.kr": "머니투데이", "hankyung.com": "한국경제", "mk.co.kr": "매일경제", "edaily.co.kr": "이데일리", "chosun.com": "조선일보", "joongang.co.kr": "중앙일보", "donga.com": "동아일보", "khan.co.kr": "경향신문", "hankookilbo.com": "한국일보", "kmib.co.kr": "국민일보", "segye.com": "세계일보", "heraldcorp.com": "헤럴드경제", "asiae.co.kr": "아시아경제", "fnnews.com": "파이낸셜뉴스", "gqkorea.co.kr": "GQ 코리아"},
+     "name": "유행", "wide": true, "every": 2, "topic": "(밈 OR 유행어 OR 챌린지 OR 역주행 OR 품절대란 OR 신조어 OR \"SNS에서 화제\" OR \"요즘 유행\" OR \"유행하는\" OR 틱톡 OR \"인기 급상승\")"},
+    {"google": {"knowyourmeme.com": "Know Your Meme", "mashable.com": "Mashable", "lifehacker.com": "Lifehacker", "bbc.com": "BBC", "bbc.co.uk": "BBC", "theguardian.com": "The Guardian", "cbsnews.com": "CBS News", "nbcnews.com": "NBC News", "today.com": "TODAY", "people.com": "People", "billboard.com": "Billboard", "variety.com": "Variety", "forbes.com": "Forbes", "cnn.com": "CNN", "usatoday.com": "USA TODAY"},
+     "name": "해외 유행", "wide": true, "every": 2, "lang": "en", "topic": "(meme OR \"TikTok trend\" OR \"viral trend\" OR \"viral TikTok\" OR \"viral song\" OR \"viral recipe\" OR \"goes viral\")"}
   ]
 }

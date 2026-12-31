@@ -81,7 +81,10 @@ open_with_key = urllib.request.build_opener(NoRedirect).open
 def feed_url(feed):
     if "url" in feed:
         return feed["url"]
-    q = urllib.parse.urlencode({"q": f"({' OR '.join('site:' + d for d in feed['google'])}) {feed.get('topic', '')} {feed.get('range', 'when:1d')}", "hl": "ko", "gl": "KR", "ceid": "KR:ko"})
+    # 언론사가 아주 많으면 주소가 길어져 구글이 거절한다. 그때는 주제로만 묻고, 정해 둔 언론사 기사만 골라 쓴다.
+    sites = "" if feed.get("wide") else f"({' OR '.join('site:' + d for d in feed['google'])}) "
+    place = {"hl": "en-US", "gl": "US", "ceid": "US:en"} if feed.get("lang") == "en" else {"hl": "ko", "gl": "KR", "ceid": "KR:ko"}
+    q = urllib.parse.urlencode({"q": f"{sites}{feed.get('topic', '')} {feed.get('range', 'when:1d')}", **place})
     return "https://news.google.com/rss/search?" + q
 
 
@@ -137,8 +140,18 @@ def article_id(outlet, title):
     return hashlib.sha256((outlet + re.sub(r"\W+", "", title)).encode()).hexdigest()[:16]
 
 
+def group(feed):
+    return feed.get("name") or "+".join(feed["google"].values())
+
+
 def ask_key(feed):
-    return "+".join(feed["google"].values()) + " " + feed["range"]
+    return group(feed) + " " + feed["range"]
+
+
+def resting(feed, health, now):
+    """유행처럼 자주 바뀌지 않는 것은 몇 시간에 한 번만 물어, 구글이 막는 일을 줄인다."""
+    last = health.get(group(feed))
+    return bool(feed.get("every") and last and now - datetime.fromisoformat(last) < timedelta(hours=feed["every"]))
 
 
 def google_range(last_ok, now):
@@ -167,8 +180,8 @@ def collect(feeds, day=None, health=None, now=None, log=print, pause=2, asked=No
     # 구글은 몰아서 물으면 막으므로 하나씩 천천히 묻고, 막히면 바로 멈춘다. 다음 실행 때 그만큼 넓게 묻는다.
     blocked = None
     # 가장 오래 못 물은 묶음부터 물어, 막히더라도 늘 같은 방송사만 빠지지 않게 한다.
-    key = lambda f: "+".join(f["google"].values())
-    for f in sorted((f for f in feeds if "google" in f), key=lambda f: health.get(key(f), "")):
+    key = group
+    for f in sorted((f for f in feeds if "google" in f and (day or not resting(f, health, now))), key=lambda f: health.get(key(f), "")):
         if blocked:
             results.append((f, [], blocked))
             continue

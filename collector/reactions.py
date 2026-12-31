@@ -39,6 +39,27 @@ def search(query):
             for i in items if re.fullmatch(r"[\w-]{11}", i.get("id", {}).get("videoId", ""))]
 
 
+def charts():
+    """한국과 미국 유튜브에서 지금 많이 보는 음악. 유튜브가 주는 순서 그대로 싣는다."""
+    out = {}
+    for region, code in (("국내", "KR"), ("국외", "US")):
+        q = urllib.parse.urlencode({"part": "snippet", "chart": "mostPopular", "videoCategoryId": "10", "regionCode": code, "maxResults": 10})
+        req = urllib.request.Request("https://www.googleapis.com/youtube/v3/videos?" + q, headers={"X-Goog-Api-Key": os.environ["YOUTUBE_API_KEY"]})
+        with open_with_key(req, timeout=20) as r:
+            out[region] = [{"id": i["id"], "title": clean(i["snippet"]["title"], 120), "channel": clean(i["snippet"]["channelTitle"], 60)}
+                           for i in json.load(r).get("items", []) if re.fullmatch(r"[\w-]{11}", str(i.get("id", "")))]
+    return out
+
+
+def refresh_charts(state, now, fetch=charts):
+    if not os.environ.get("YOUTUBE_API_KEY") or (state.get("charts") and now - datetime.fromisoformat(state["charts"]["at"]) < timedelta(hours=3)):
+        return
+    try:
+        state["charts"] = {"at": now.isoformat(timespec="minutes"), **fetch()}
+    except Exception as e:
+        print(f"::warning::인기 음악을 못 읽음 {type(e).__name__} {getattr(e, 'code', '')}")
+
+
 def _rows(answer, key):
     v = answer.get(key) if isinstance(answer, dict) else None
     return v if isinstance(v, list) else []
@@ -88,7 +109,7 @@ def attach(stories, now=None, find=search, see=gemini.see):
     for s in stories:
         if "watched" not in s:      # 직접 보지 않고 붙였던 영상은 내린다
             s.pop("videos", None)
-    todo = [s for s in stories if s.get("reaction_query") and
+    todo = [s for s in stories if s.get("reaction_query") and s.get("category") != "유행" and
             ("watched" not in s or (not s.get("videos") and s.get("looks", 1) < 2 and now - datetime.fromisoformat(s["watched"]) > AGAIN))]
     for s in todo[:PER_RUN]:
         try:

@@ -75,9 +75,17 @@ def generate(system, user, schema, log=print, careful=False):
 
 
 def see(system, parts, schema):
-    """영상이나 짧은 글을 한 번만 묻는다. 덤으로 하는 일이라 기다리거나 다른 모델의 무료 횟수를 쓰지 않는다."""
-    res = _request(f"models/{MODELS[0]}:generateContent", {
+    """영상이나 짧은 글을 묻는다. 붐비면 두 번까지 다시 묻는다. 덤으로 하는 일이라 다른 모델의 무료 횟수를 쓰지 않는다."""
+    body = {
         "systemInstruction": {"parts": [{"text": system}]}, "contents": [{"role": "user", "parts": parts}],
         "generationConfig": {"temperature": 0, "maxOutputTokens": 8192, "mediaResolution": "MEDIA_RESOLUTION_LOW",
-                             "responseMimeType": "application/json", "responseSchema": schema}})
+                             "responseMimeType": "application/json", "responseSchema": schema}}
+    for wait in (10, 20, None):
+        try:
+            res = _request(f"models/{MODELS[0]}:generateContent", body)
+            break
+        except urllib.error.HTTPError as e:
+            if e.code not in (500, 503) or wait is None:
+                raise
+            time.sleep(wait)
     return json.loads("".join(p.get("text", "") for p in res["candidates"][0]["content"]["parts"] if not p.get("thought")))

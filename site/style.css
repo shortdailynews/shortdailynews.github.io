@@ -17,7 +17,7 @@ h1 { font-size: clamp(1.15rem, 5vw, 1.75rem); font-weight: 600; margin: 0; line-
 svg { width: 1.75rem; height: 1.75rem; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; display: block; margin: auto; }
 .sub { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0 1rem; font-size: .875rem; line-height: 1.6; color: var(--soft); }
 .sub input { font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: .25rem; padding: .05rem .35rem; }
-.sub button { font: inherit; color: var(--pen); background: none; border: 0; padding: .1rem .4rem; text-decoration: underline; text-underline-offset: .2em; cursor: pointer; }
+.sub button { font: inherit; color: var(--pen); background: none; border: 0; padding: .3rem .5rem; text-decoration: underline; text-underline-offset: .2em; cursor: pointer; }
 #cats { display: flex; flex-wrap: wrap; gap: .4rem; max-width: 90rem; margin: auto; padding: .75rem .75rem .8rem; border-bottom: 1px solid var(--line); }
 #cats[hidden] { display: none; }
 #cats button { font: inherit; font-size: .9375rem; line-height: 1.4; min-height: 2.5rem; padding: .3rem .8rem; border: 1.5px solid var(--line); border-radius: 2rem; background: none; color: var(--print); cursor: pointer; -webkit-tap-highlight-color: transparent; }

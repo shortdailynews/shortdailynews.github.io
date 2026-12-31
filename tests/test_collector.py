@@ -535,7 +535,7 @@ class Hostile(unittest.TestCase):
         s = {"id": "a", "region": "국내", "category": "경제", "title": "유가가 3% 급등했다.", "summary": "", "headline": "유가가 3% 급등했다.", "proved": ["유가가 3% 급등했다."], "sources": []}
         digest.settle(s); self.assertEqual(s["title"], "유가가 3% 상승했다."); self.assertFalse(digest.unproved(s))
         mk = lambda t, c="경제": {"region": "국외", "category": c, "title": t, "summary": "", "sources": []}
-        for t, c, want in (("후지쓰가 양자컴퓨터에 3000억 엔을 투자한다.", "투자", ("AI", "양자기술")), ("현대차가 휴머노이드 로봇을 공장에 넣었다.", "경제", ("AI", "피지컬 AI")), ("한미 정상이 양자 회담을 했다.", "국제", ("국외", "국제")), ("자율주행 드론이 기지를 공격했다.", "전쟁", ("국외", "전쟁"))):
+        for t, c, want in (("후지쓰가 양자컴퓨터에 3000억 엔을 투자한다.", "투자", ("AI", "양자기술")), ("오픈AI가 휴머노이드 로봇을 공개했다.", "AI 신모델", ("AI", "피지컬 AI")), ("현대차가 휴머노이드 로봇을 공장에 넣었다.", "경제", ("AI", "피지컬 AI")), ("한미 정상이 양자 회담을 했다.", "국제", ("국외", "국제")), ("자율주행 드론이 기지를 공격했다.", "전쟁", ("국외", "전쟁"))):
             x = mk(t, c); digest.settle(x); self.assertEqual((x["region"], x["category"]), want)
     def test_loud_words_are_rewritten(self):
         s = {"id": "a", "category": "정치", "title": "보스턴이 시카고를 꺾고 13연승을 질주했다.", "summary": "", "sources": [{"title": "전혀 다른 제목", "url": "u"}]}

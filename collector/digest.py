@@ -496,7 +496,7 @@ def settle(s):
             s[k] = plain(s[k])
     if "proved" in s:
         s["proved"] = [plain(x) for x in s["proved"]]
-    if s["region"] != "AI" and s["category"] in ("투자", "경제", "정책", "과학·IT", "사회", "국제"):
+    if s["category"] in ("투자", "경제", "정책", "과학·IT", "사회", "국제", "AI 기업", "AI 신모델", "AI 투자", "AI 정책"):
         kind = "양자기술" if QUANTUM.search(s["title"]) else "피지컬 AI" if ROBOT.search(s["title"]) else ""
         if kind:
             s["region"], s["category"] = "AI", kind

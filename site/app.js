@@ -67,8 +67,11 @@ function reactions(s) {
 
 function story(s, broadcasters) {
   const list = el("ul");
-  for (const x of s.sources) list.append(el("li", {}, link(x.url, `${x.outlet} 원문 보기`), x.time ? ` ${clock(x.time)}` : ""));
   const names = [...new Set(s.sources.map((x) => x.outlet))];
+  for (const name of names) {      // 언론사마다 한 줄. 기사가 여럿이면 올라온 시각마다 원문으로 잇는다
+    const mine = s.sources.filter((x) => x.outlet === name).sort((a, b) => (a.time < b.time ? -1 : 1));
+    list.append(el("li", {}, el("b", { textContent: name }), ...mine.flatMap((x, i) => [i ? ", " : "", link(x.url, `${x.time ? clock(x.time) + " " : ""}원문`)])));
+  }
   const node = el("article", {},
     el("h3", {}, el("span", { className: "cat", textContent: `[${s.category}]` }), " " + s.title));
   if (s.bill_stage) node.append(el("span", { className: "stage", textContent: s.bill_stage }));

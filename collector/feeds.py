@@ -201,7 +201,7 @@ def collect(feeds, day=None, health=None, now=None, log=print, pause=2, asked=No
     blocked = None
     # 가장 오래 못 물은 묶음부터 물어, 막히더라도 늘 같은 방송사만 빠지지 않게 한다.
     key = group
-    for f in sorted((f for f in feeds if "google" in f and (day or not resting(f, health, now))), key=lambda f: health.get(key(f), "")):
+    for f in sorted((f for f in feeds if "google" in f and (day or not resting(f, health, now))), key=lambda f: (bool(f.get("wide")), health.get(key(f), ""))):      # 유행은 방송사 뉴스를 다 물은 뒤에 묻는다
         if blocked:
             results.append((f, [], blocked))
             continue

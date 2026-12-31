@@ -637,12 +637,12 @@ class Hostile(unittest.TestCase):
             self.assertEqual((len(asked), [t["tag"] for t in health["trends"]["국내"]["list"]], health["tags"]), (2, ["가챌린지"], {}))
             reactions.refresh_trends(health, now + timedelta(hours=8), find, busy)
             self.assertEqual((len(asked), len(health["trends"]["국내"]["list"])), (4, 1))
-            items = [{"id": "v" * 10 + str(n), "snippet": {"title": f"요즘 유행하는 챌린지 사자 손뼉 챌린지 {'#손뼉챌린지' if n else '혼자 밈'}", "channelId": str(n)}, "statistics": {"viewCount": "10"}} for n in range(3)]
+            items = [{"id": "v" * 10 + str(n), "snippet": {"title": f"요즘 유행하는 챌린지 사자 손뼉 챌린지 {'#손뼉챌린지' if n else '혼자 밈'}", "channelId": str(n)}, "statistics": {"viewCount": "50000"}} for n in range(3)]
             api, reactions._api = reactions._api, lambda path, **q: [{"id": {"videoId": i["id"]}} for i in items] if path == "search" else items
             reactions.used = {}
-            try: self.assertEqual([(t["tag"], t["count"], t["views"]) for t in reactions.tags("국내", now)], [("사자손뼉챌린지", 3, 30)])
+            try: self.assertEqual([(t["tag"], t["count"], t["views"]) for t in reactions.tags("국내", now)], [("사자손뼉챌린지", 3, 150000)])
             finally: reactions._api = api
-            self.assertEqual(reactions.used["n"], 4)
+            self.assertEqual(reactions.used["n"], 6)
             reactions.used["n"] = reactions.SEARCHES - reactions.KEEP
             self.assertEqual((reactions._count(reactions.KEEP), reactions._count()), (False, True))
         finally:

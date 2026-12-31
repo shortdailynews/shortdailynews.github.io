@@ -8,6 +8,7 @@ from feeds import clean, open_with_key
 
 SEARCHES, KEEP = 98, 40   # 유튜브 검색은 하루 100번까지 무료다. 유행을 찾을 몫을 남겨 둔다
 PER_RUN = 8   # 유튜브 검색은 하루 100번까지 무료라서 한 번 실행에 조금씩만 새로 찾는다
+VIEWS = 100_000   # 조회수를 다 더해 이만큼은 돼야 유행으로 본다
 TREND_HOURS = timedelta(hours=6)
 AGAIN = timedelta(hours=5)   # 맞는 영상이 없던 뉴스는 나중에 한 번 더 찾는다
 WATCH, SHOW, SECONDS = 5, 4, 90   # 직접 볼 영상 수, 실을 수, 영상마다 볼 길이
@@ -38,10 +39,10 @@ TREND = """유튜브 짧은 영상 제목에서 찾은 챌린지나 밈의 이�
 TREND_SCHEMA = {"type": "OBJECT", "required": ["trends"], "properties": {"trends": {"type": "ARRAY", "items": {
     "type": "OBJECT", "required": ["n", "seen", "what", "trend", "safe"],
     "properties": {"n": _I, "seen": _S, "what": _S, "trend": _B, "safe": _B}}}}}
-WORDS = {"국내": ("KR", "ko", ("챌린지", "요즘 유행하는 챌린지", "밈", "릴스 유행 밈")), "국외": ("US", "en", ("challenge", "tiktok trend", "meme trend", "viral dance challenge"))}
+WORDS = {"국내": ("KR", "ko", ("챌린지", "요즘 유행하는 챌린지", "댄스 챌린지", "틱톡 챌린지", "밈", "릴스 유행 밈")), "국외": ("US", "en", ("challenge", "tiktok trend", "meme trend", "viral dance challenge"))}
 NAMED = {"국내": re.compile(r"([가-힣A-Za-z0-9]+?)[ _]?(챌린지|밈)(?![가-힣A-Za-z])"), "국외": re.compile(r"([A-Za-z0-9']+?)[ _]?(challenge|trend|meme)(?![A-Za-z])", re.I)}
 # 이름이 아니라 그냥 꾸미는 말
-PLAIN = re.compile(r"^(?:.|\d+|.*(?:하는|되는|있는|없는|했던|이런|같은|the|and)|요즘|최신|신상|인기|유행|추천|레전드|웃긴|재밌는|재미있는|추억의?|새로운|해외|한국|미국|일본|커플|가족|친구|아이돌|학교|댄스|춤|노래|음악|립싱크|먹방|게임|운동|다이어트|커버|숏?폼?|쇼츠|숏츠|틱톡|릴스|인스타(?:그램)?|유튜브|글로벌|오늘의?|이번|우리|각종|모든|랜덤|챌린지|밈|shorts?|yt\w*|youtube|tiktok|reels?|insta\w*|viral|new|latest|best|funny|fun|this|that|my|your|our|a|an|of|to|for|it|is|dance|dancing|music|song|food|kpop|family|couple|friends?|school|gaming|roblox|minecraft|fortnite|trending|popular|current|every|all|no|crazy|impossible|hardest|challenge|trend|meme|\d+\s?(?:day|hour|초|분|일)s?)$", re.I)
+PLAIN = re.compile(r"^(?:.|\d+|.*(?:하는|되는|있는|없는|했던|이런|같은|the|and)|요즘|최신|신상|인기|유행|추천|레전드|웃긴|재밌는|재미있는|추억의?|새로운|해외|한국|미국|일본|커플|가족|친구|아이돌|학교|댄스|춤|노래|음악|립싱크|먹방|게임|운동|다이어트|커버|숏?폼?|쇼츠|숏츠|틱톡|릴스|인스타(?:그램)?|유튜브|글로벌|오늘의?|이번|우리|각종|모든|랜덤|챌린지|밈|shorts?|yt\w*|youtube|tiktok|reels?|insta\w*|viral|new|latest|best|funny|fun|this|that|my|your|our|a|an|of|to|for|it|is|dance|dancing|music|song|food|kpop|family|couple|friends?|school|gaming|animation|animated|cat|dog|roblox|minecraft|fortnite|trending|popular|current|every|all|no|crazy|impossible|hardest|challenge|trend|meme|\d+\s?(?:day|hour|초|분|일)s?)$", re.I)
 used = {}       # 오늘 쓴 유튜브 검색 횟수. run.py가 저장해 둔 것을 넣어 준다
 
 
@@ -63,9 +64,9 @@ def _api(path, **q):
 
 
 def tags(region, now):
-    """지난 이레 동안 올라온 짧은 영상 제목에서 '○○ 챌린지', '○○ 밈' 같은 이름을 모아, 서로 다른 채널 둘 이상이 쓴 것을 많이 쓰인 순으로 준다."""
+    """지난 2주 동안 올라온 짧은 영상 제목에서 '○○ 챌린지', '○○ 밈' 같은 이름을 모아, 서로 다른 채널 둘 이상이 쓴 것을 조회수 순으로 준다."""
     code, lang, words = WORDS[region]
-    after = (now - timedelta(days=7)).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    after = (now - timedelta(days=14)).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     ids = []
     for w in words:
         if not _count():
@@ -83,14 +84,14 @@ def tags(region, now):
                     by.setdefault((word, kind), []).append(v)
     out = []
     for (word, kind), vs in by.items():
-        if len({v["who"] for v in vs}) >= 2:
+        if len({v["who"] for v in vs}) >= 2 and sum(v["views"] for v in vs) >= VIEWS:
             before = [m[1].lower() for v in vs for m in [re.search(rf"([\w']+)\s+{re.escape(word)}[ _]?{kind}", v["title"], re.I)] if m]      # '사자 보이즈 챌린지'처럼 두 낱말인 이름
             most = max(set(before), key=before.count) if before else ""
             name = f"{most} {word}" if most and before.count(most) >= 2 and before.count(most) > len(vs) / 2 and not PLAIN.match(most) else word
             vs.sort(key=lambda v: -v["views"])
             out.append({"name": f"{name} {kind}", "tag": re.sub(r"[^\w]", "", name + kind), "count": len(vs), "who": len({v["who"] for v in vs}), "views": sum(v["views"] for v in vs), "id": vs[0]["id"], "titles": [v["title"] for v in vs[:6]]})
     best, taken = [], set()
-    for t in sorted(out, key=lambda t: (-t["who"], -t["views"])):      # 같은 영상이 대표면 하나만 남긴다
+    for t in sorted(out, key=lambda t: -t["views"]):      # 같은 영상이 대표면 하나만 남긴다
         if t["id"] not in taken:
             taken.add(t["id"])
             best.append(t)

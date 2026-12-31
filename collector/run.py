@@ -124,13 +124,14 @@ def update_day(day, articles, now, config, generate, budget, health, closing=Fal
                 again.update(a["id"] for a in missed)
     if ok and not todo and closing:
         check(0)
-    while ok and budget > 0 and time.monotonic() - STARTED < MAX_SECONDS:      # 기사와 너무 비슷한 문장을 새로 쓴다
+    while ok and budget > 1 and time.monotonic() - STARTED < MAX_SECONDS:      # 기사와 너무 비슷한 문장을 새로 쓴다
         batch = digest.too_close(digest.publishable(state["stories"]), REWORD_BATCH)
         if not batch or (len(batch) < REWORD_WAIT and not closing):
             break
-        budget -= 1
+        budget -= 2
         try:
-            changed = digest.reword(batch, generate(digest.REWORD_SYSTEM, digest.reword_prompt(batch), digest.REWORD_SCHEMA))
+            changed = digest.reword(batch, generate(digest.REWORD_SYSTEM, digest.reword_prompt(batch), digest.REWORD_SCHEMA),
+                                    lambda text: generate(digest.SAME_SYSTEM, text, digest.SAME_SCHEMA))
         except gemini.Unavailable as e:
             print(f"::warning::문장을 다시 쓰지 못했습니다. ({e})")
             break

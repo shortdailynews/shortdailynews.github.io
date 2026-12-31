@@ -12,6 +12,7 @@ BATCH = 60        # 한 번에 많이 주면 AI가 기사 번호를 헷갈린다
 MAX_CALLS = 18     # 한 번에 부르는 AI 횟수 상한. 하루 무료 한도를 지키기 위한 값
 CHECK_BATCH = 12  # 한 번에 검수할 사건 수
 CHECK_WAIT = 6   # 새로 쓰인 사건이 이만큼 쌓이면 검수한다. 마감할 때는 남은 것을 모두 검수한다
+REWORD_BATCH, REWORD_WAIT = 15, 4     # 기사와 비슷한 문장을 한 번에 몇 건씩, 몇 건부터 고칠지
 TRIES = 12        # 지난날을 채울 때 구글이 막으면 몇 번까지 이어서 물을지
 RECHECKS = 3      # 버려진 기사를 다시 묻는 횟수
 MAX_SECONDS = 14 * 60   # GitHub이 작업을 끊기 전에 스스로 멈추고 저장한다. 남은 기사는 다음에 읽는다
@@ -123,6 +124,19 @@ def update_day(day, articles, now, config, generate, budget, health, closing=Fal
                 again.update(a["id"] for a in missed)
     if ok and not todo and closing:
         check(0)
+    while ok and budget > 0 and time.monotonic() - STARTED < MAX_SECONDS:      # 기사와 너무 비슷한 문장을 새로 쓴다
+        batch = digest.too_close(digest.publishable(state["stories"]), REWORD_BATCH)
+        if not batch or (len(batch) < REWORD_WAIT and not closing):
+            break
+        budget -= 1
+        try:
+            changed = digest.reword(batch, generate(digest.REWORD_SYSTEM, digest.reword_prompt(batch), digest.REWORD_SCHEMA))
+        except gemini.Unavailable as e:
+            print(f"::warning::문장을 다시 쓰지 못했습니다. ({e})")
+            break
+        print(f"{day}: 기사와 비슷한 {len(batch)}건 가운데 {len(changed)}건을 새로 씀")
+        for a, b in changed:
+            print(f"  새로 씀: {a} => {b}")
     checked = not closing or not digest.check_batch(digest.publishable(state["stories"]), 1, all_=True)
     done = ok and not todo and checked
     shown = digest.publishable(state["stories"])

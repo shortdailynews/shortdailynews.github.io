@@ -333,5 +333,25 @@ class Hostile(unittest.TestCase):
             if keep is None: del os.environ["YOUTUBE_API_KEY"]
             else: os.environ["YOUTUBE_API_KEY"] = keep
 
+    def test_reword_keeps_facts(self):
+        def mk(): return {"title": "중국이 남중국해 스카버러 암초의 첫 생태조사 보고서 12건을 공개했다.", "summary": "", "sources": [{"title": "중국, 남중국해 스카버러 암초 첫 생태조사 보고서 12건 공개", "url": "u"}]}
+        s = mk()
+        self.assertEqual(digest.too_close([s], 9), [s])
+        good = "스카버러 암초를 처음 생태조사한 보고서 12건이 중국에 의해 남중국해에서 공개됐다."
+        for title in ("스카버러 암초를 처음 생태조사한 보고서 13건이 중국에 의해 남중국해에서 공개됐다.", "중국이 남중국해 스카버러 암초 생태조사 보고서 12건을 공개하지 않았다.",
+                      "일본이 새 배 12척을 만들었다.", good + " http://a.com.", 3, None):
+            s = mk()
+            self.assertEqual(digest.reword([s], {"stories": [{"id": "E1", "title": title, "summary": ""}]}), [])
+            self.assertEqual(s["title"], mk()["title"])
+            self.assertEqual(digest.too_close([s], 9), [])      # 같은 글을 되풀이해 묻지 않는다
+        s = mk()
+        self.assertEqual(len(digest.reword([s], {"stories": [{"id": "E1", "title": good, "summary": ""}, {"id": "E9"}, "x"]})), 1)
+        self.assertEqual(s["title"], good)
+        for bad in (None, [], {"stories": 3}): self.assertEqual(digest.reword([mk()], bad), [])
+    def test_copied_summary_is_noticed(self):
+        lead = "서울시는 내년부터 청년 월세 지원 대상을 소득 기준 완화와 함께 두 배로 늘린다고 31일 밝혔다."
+        self.assertTrue(digest.copied(lead, [lead + " 더 많은"]))
+        self.assertFalse(digest.copied("월세를 지원받는 청년이 내년에 두 배가 된다. 서울시가 소득 문턱을 낮춘 결과다.", [lead]))
+
 if __name__ == "__main__":
     unittest.main()

@@ -136,6 +136,13 @@ class Check(unittest.TestCase):
     def test_minority_number_is_flagged(self):
         s = self.fire(); s["sources"].insert(0, {**s["sources"][0], "title": "대전 화재로 환자 180명 대피"})
         self.assertIn("180", digest.suspect(s)); self.assertEqual(digest.suspect({**s, "title": "대전 매장 불로 환자 180명이 대피했다."}), "")
+    def test_wrongly_shaped_answers_never_crash(self):
+        for v in (None, 1, 1e99, "x", True, {}, [], [None], ["x"], [{}], [[0]]):
+            for r in ({"id": v, "wrong": v, "title": v, "event": v, "summary": v, "same": v, "fits": v}, {"id": "E1", "wrong": v, "title": v, "same": v}, v):
+                digest.fix([self.fire()], {"fixes": [r]}); digest.fix([self.fire()], {"fixes": v})
+            for k in ("id", "articles", "region", "category", "title", "summary", "importance", "bill_stage", "reaction_query"):
+                digest.apply([], [art(1, "KBS", "국회 예산안 통과")], {"stories": [ans([0], **{}) | {k: v}], "merges": v}, lambda: "x")
+            digest.apply([], [art(1, "KBS", "국회 예산안 통과")], {"stories": v, "merges": [v]}, lambda: "x")
     def test_bad_answers_change_nothing(self):
         for f in ({"wrong": [0, 1], "title": "", "summary": ""}, {"wrong": [2], "title": "불이 나 999명이 대피했다.", "summary": ""}, {"wrong": [], "title": "프로농구 경기에서 홈팀이 이겼다.", "summary": ""}, {"wrong": ["x", 99, -1], "title": 3}):
             s = self.fire(); digest.fix([s], {"fixes": [{"id": "E1", **f}]})

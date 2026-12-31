@@ -112,6 +112,12 @@ def fix_roles(text, book):
     return re.sub(rf"(?<!전 )(?<![가-힣])([가-힣]{{3}})\s?({_ROLE})([이가은는을를과와])?(?![가-힣])", one, text)
 
 
+def _list(obj, key):
+    """AI의 답에서 목록을 꺼낸다. 형식이 틀리면 빈 목록으로 본다."""
+    v = obj.get(key) if isinstance(obj, dict) else None
+    return v if isinstance(v, list) else []
+
+
 def suspect(s, rel=None):
     """글과 기사가 어긋난 낌새를 찾아 검수하는 AI에 알린다."""
     src, hints = [x["title"] for x in s["sources"]], []
@@ -187,13 +193,13 @@ def fix(stories, answer, every=None):
     out, gone, rel = [], set(), Related(_texts(every or stories, []))
     ids = {f"E{n}": s for n, s in enumerate(stories, 1)}
     answers = {}
-    for r in answer.get("fixes") or [] if isinstance(answer, dict) else []:
+    for r in _list(answer, "fixes"):
         if isinstance(r, dict) and isinstance(r.get("id"), str) and r["id"] in ids:
             answers.setdefault(r["id"], r)
     for key, r in answers.items():
         s = ids[key]
         view = _shown(s)
-        wrong = {view[i]["url"] for i in r.get("wrong") or [] if isinstance(i, int) and 0 <= i < len(view)}
+        wrong = {view[i]["url"] for i in _list(r, "wrong") if isinstance(i, int) and 0 <= i < len(view)}
         left = [x for x in s["sources"] if x["url"] not in wrong]
         if len(left) * 2 < len(s["sources"]):       # 절반 넘게 떼라는 답은 믿지 않는다
             wrong, left = set(), s["sources"]
@@ -357,9 +363,9 @@ def apply(stories, articles, answer, new_id, view=None):
     find = lambda key: by_id.get(shown.get(key)) if isinstance(key, str) else None
     rel = Related(_texts(stories, articles))
     used, touched = set(), []
-    for r in answer.get("stories", []):
-        idx = [i for i in dict.fromkeys(r.get("articles", [])) if isinstance(i, int) and 0 <= i < len(articles) and i not in used]
-        if not idx or r.get("category") not in CATEGORIES or r.get("region") not in REGIONS:
+    for r in (x for x in _list(answer, "stories") if isinstance(x, dict)):
+        idx = [i for i in dict.fromkeys(x for x in _list(r, "articles") if isinstance(x, int)) if 0 <= i < len(articles) and i not in used]
+        if not idx or not isinstance(r.get("category"), str) or r["category"] not in CATEGORIES or r.get("region") not in REGIONS:
             continue
         said = clean(str(r.get("title", "")), 240) + " " + clean(str(r.get("summary", "")), 900)
         idx = [i for i in idx if rel.score(said, f"{articles[i]['title']} {articles[i]['desc']}") >= NEAR]
@@ -414,7 +420,7 @@ def apply(stories, articles, answer, new_id, view=None):
                  updated=max(x["time"] for x in s["sources"]), unchecked=True)
         by_id[s["id"]] = s
         touched.append(s)
-    for m in answer.get("merges", []):
+    for m in (x for x in _list(answer, "merges") if isinstance(x, dict)):
         a, b = find(m.get("keep")), find(m.get("drop"))
         if a and b and a is not b and rel.covers(f"{a['title']} {a['summary']}", b) and support(rel, b["title"], a["sources"]) >= 0.4:
             join(a, b)

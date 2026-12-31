@@ -39,6 +39,7 @@ HEAR_SCHEMA = {"type": "OBJECT", "required": ["trends"], "properties": {"trends"
     "properties": {"n": _I, "name": _S, "heard": _S, "what": _S, "kind": {"type": "STRING", "enum": [*KINDS, "아님"]}, "now": _B, "korea": _B, "safe": _B}}}}}
 
 _DAYS = re.compile(r"[\d년월일\s]*(새해|새해\s?맞이|신년|크리스마스|설날|추석|핼러윈|할로윈|밸런타인데이)\s*(밈|챌린지|인사)?")
+tidy = lambda what: re.sub(r"(구호|이름|제목)이?라는 뜻의 유행어$", r"\1", re.sub(r"(챌린지|밈|유행어|놀이)(?:하는|라는) 밈$", r"\1", what))     # '챌린지하는 밈'처럼 겹친 말
 flat = lambda text: re.sub(r"[\W_]", "", str(text)).lower()
 
 
@@ -109,7 +110,7 @@ def hear(videos, see, log=print):
             continue
         v, name, what = videos[n], clean(str(r.get("name") or ""), 60).strip(" '\"‘’“”#."), clean(str(r.get("what") or ""), 120).rstrip(" .")
         said, bits = f"{v['title']} {v['desc']} {r.get('heard')}", digest._bits(name)
-        what = re.sub(r"(챌린지|밈|유행어)(?:하는|라는) 밈$", r"\1", what)
+        what = tidy(what)
         why = ("따라 하는 유행이 아님" if r.get("kind") not in KINDS else "요즘 유행이 아님" if r.get("now") is not True else "싣기 어려운 내용" if r.get("safe") is not True else "명절이나 기념일" if _DAYS.fullmatch(name) else "이름이 이상함" if not 2 <= len(name) <= 30 or not flat(name) or flat(name) not in flat(said) and len(bits & digest._bits(said)) < 0.5 * max(len(bits), 1)
                else "설명이 이상함" if not 8 <= len(what) <= 90 or digest.LOUD.search(what) or digest._LINK.search(name + " " + what) else "")
         log(f"  유튜버 {v['by']}: {name} / {what}" + (f" (뺌: {why})" if why else ""))

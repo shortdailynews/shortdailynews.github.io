@@ -449,7 +449,7 @@ class Hostile(unittest.TestCase):
 
     def test_reword_keeps_facts(self):
         def mk(): return {"category": "국제", "title": "중국이 남중국해 스카버러 암초의 첫 생태조사 보고서 12건을 공개했다.", "summary": "", "sources": [{"title": "중국, 남중국해 스카버러 암초 첫 생태조사 보고서 12건 공개", "url": "u"}]}
-        yes = lambda text: {"checks": [{"n": 0, "same": True}]}
+        yes = lambda text: {"checks": [{"n": 0, "same": True, "natural": True, "neutral": True}]}
         s = mk()
         self.assertEqual(digest.too_close([s, {**mk(), "category": "정치"}], 9), [s])
         good = "스카버러 암초를 처음 생태조사한 보고서 12건이 중국에 의해 남중국해에서 공개됐다."
@@ -584,7 +584,7 @@ class Hostile(unittest.TestCase):
         t = "대검 징계위, 김태우 수사관 ‘해임’ 확정"
         self.assertIsNone(dates.judge("2027-01-01", [t], [("새해 첫날 해맞이 인파", now_, True)])[t])
         self.assertEqual([dates.judge("2027-01-01", [t], [("김태우 수사관 해임 확정…대검 징계위 결정", w, True)], lambda x: [{"q": 0, "same": 0}])[t] for w in (old, now_)], [False, True])
-        for bad in (None, {}, [1], [{"q": "0", "same": True}], [{"q": -1, "same": -1}]): self.assertIsNone(dates.judge("2027-01-01", [t], [("김태우 수사관 소식", now_, True)], lambda x: bad)[t])
+        for bad in (None, {}, [1], [{"q": "0", "same": True, "natural": True, "neutral": True}], [{"q": -1, "same": -1}]): self.assertIsNone(dates.judge("2027-01-01", [t], [("김태우 수사관 소식", now_, True)], lambda x: bad)[t])
     def test_broadcaster_videos(self):
         def ask(what, **q):
             if what == "channels": return {"items": [{"snippet": {"title": "KBS News"}, "contentDetails": {"relatedPlaylists": {"uploads": "U"}}}]}

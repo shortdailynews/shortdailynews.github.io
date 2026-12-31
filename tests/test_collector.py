@@ -381,6 +381,11 @@ class Run(unittest.TestCase):
         run.write(run.STATE / "health.json", {"ai": "2026-12-31T08:40+09:00"}); self.assertFalse(run.stale(t(9)))
 
 class Hostile(unittest.TestCase):
+    def test_link_check_is_quick_and_sees_korean_endings(self):
+        self.assertIsNone(digest._LINK.search("a-" * 50000))
+        self.assertTrue(all(digest._LINK.search(x) for x in ("evil.com 접속", "my-site.kr로", "a@b")))
+        self.assertFalse(any(digest._LINK.search(x) for x in ("3.5% 올랐다", "A.I 기술", "U.S.news")))
+
     def test_viewer_board_is_not_news(self):
         raw = "<rss><channel><item><title>[SBS 뉴스 시청자 게시판] 가짜 소식</title><link>https://a.b/1</link><pubDate>Thu, 31 Dec 2026 09:00:00 +0900</pubDate></item></channel></rss>".encode()
         self.assertEqual(feeds.parse_feed(raw, "SBS"), [])

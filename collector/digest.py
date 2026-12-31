@@ -605,7 +605,7 @@ def numbers(text):
 
 
 # 요약에 인터넷 주소가 나올 까닭이 없다. 기사에 숨긴 지시로 가짜 링크를 심는 것을 막는다.
-_LINK = re.compile(r"https?:|www\.|\w@\w|\b[\w-]+\.(com|net|org|kr|io|ru|cn|me|ly|xyz|top)\b", re.I)
+_LINK = re.compile(r"https?:|www\.|\w@\w|\w\.(?:com|net|org|kr|io|ru|cn|me|ly|xyz|top)(?![A-Za-z0-9])", re.I)
 
 
 def drop_unsupported(text, allowed):

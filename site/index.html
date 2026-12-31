@@ -22,10 +22,21 @@
   </div>
   <div class="sub"><span id="status" role="status"></span><label>날짜 고르기 <input id="pick" type="date"></label></div>
 </header>
+<dialog id="notice" aria-labelledby="notice-title">
+  <div class="top"><h2 id="notice-title">뉴스를 보기 전에 읽어 주세요</h2><button id="notice-close" type="button" aria-label="닫기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5 19 19M19 5 5 19"/></svg></button></div>
+  <ul>
+    <li><b>AI가 자동으로 요약합니다.</b> 사람이 하나하나 확인하지 않습니다.</li>
+    <li><b>내용이 틀리거나 다른 뉴스가 섞일 수 있습니다.</b> 중요한 내용은 ‘출처 더보기’를 눌러 원래 기사에서 확인하세요.</li>
+    <li><b>의혹과 혐의는 확정된 사실이 아닙니다.</b> 요약만 캡처해 퍼뜨리지 말고 원래 기사를 함께 전해 주세요.</li>
+    <li>이 사이트는 언론사가 아니고, 개인이 돈을 받지 않고 운영합니다. 기사의 저작권은 각 언론사에 있습니다.</li>
+  </ul>
+  <p>닫으면 24시간 동안 다시 뜨지 않습니다. 이를 위해 닫은 시각만 이 기기에 저장하고, 어디에도 보내지 않습니다.</p>
+</dialog>
 <main id="news"></main>
 <footer>
   <p>까만 칸은 그 사건을 보도한 방송사입니다. 빈칸은 모은 기사에서 찾지 못했다는 뜻이고, 보도하지 않았다고 확인한 것은 아닙니다.</p>
   <p>서로 다른 언론사 두 곳 이상이 다룬 일을 싣습니다. 정치, 법안, 경제, 부동산, 투자, 전쟁, AI의 주요 소식은 한 곳만 보도했어도 ‘한 곳만 보도’라고 표시해 싣습니다. 요약은 AI가 쓰므로 틀릴 수 있습니다. 중요한 내용은 출처에서 확인하세요.</p>
+  <p>이 사이트는 언론사가 아니고, 개인이 돈을 받지 않고 운영합니다. 기사의 저작권은 각 언론사에 있습니다.</p>
 </footer>
 <noscript><p class="empty">이 사이트는 자바스크립트를 켜야 볼 수 있습니다.</p></noscript>
 </body>

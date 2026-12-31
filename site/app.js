@@ -182,12 +182,29 @@ async function show(day, refresh = false) {
   }
 }
 
+// 처음 들어오면 안내를 띄운다. 닫으면 닫은 시각을 이 기기에만 적고 24시간 동안 띄우지 않는다
+const DAY_MS = 24 * 3600e3;
+let closedAt = 0;
+function notice() {
+  if ($("notice").open) return;
+  try { closedAt = Number(localStorage.getItem("notice")) || closedAt; } catch { /* 저장을 막은 브라우저에서는 이 화면에서만 기억한다 */ }
+  const age = Date.now() - closedAt;
+  if (age >= 0 && age < DAY_MS) return;
+  $("notice").showModal();
+}
+$("notice-close").addEventListener("click", () => $("notice").close());
+$("notice").addEventListener("close", () => {
+  closedAt = Date.now();
+  try { localStorage.setItem("notice", String(closedAt)); } catch { /* 위와 같다 */ }
+});
+
 async function loadDays() {
   try { days = ((await getJSON("data/index.json"))?.days ?? []).filter((d) => DAY.test(d)).sort(); } catch { /* 다음 갱신 때 다시 읽는다 */ }
 }
 
 async function refresh() {
   if (document.hidden) return;
+  notice();
   await loadDays();
   const now = today();
   if (now !== lastToday) {               // 자정이 지나면 새 하루 화면으로 넘어간다
@@ -206,7 +223,7 @@ $("pick").addEventListener("change", (e) => {
   if (DAY.test(d) && d <= today()) show(d); else e.target.value = current;
 });
 addEventListener("keydown", (e) => {
-  if (e.target.id === "pick") return;
+  if (e.target.id === "pick" || $("notice").open) return;
   if (e.altKey || e.ctrlKey || e.metaKey) return;
   if (e.key === "ArrowLeft") $("prev").click();
   if (e.key === "ArrowRight") $("next").click();
@@ -216,5 +233,6 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--top", `${
 document.addEventListener("visibilitychange", refresh);
 setInterval(refresh, 60_000);
 
+notice();
 await loadDays();
 show(current);

@@ -197,7 +197,11 @@ def dates_of(domain):
     """언론사가 스스로 공개한 최근 기사 목록(뉴스 사이트맵)을 읽는다. robots.txt가 막은 곳은 읽지 않는다."""
     inside = lambda u: bool(safe_url(u)) and u.startswith("https://") and ("." + urllib.parse.urlsplit(u).hostname).endswith("." + domain.removeprefix("www."))
     robots = urllib.robotparser.RobotFileParser()
-    text = _get(f"https://www.{domain.removeprefix('www.')}/robots.txt", 200_000).decode("utf-8", "replace")
+    try:
+        text = _get(f"https://www.{domain.removeprefix('www.')}/robots.txt", 200_000)
+    except urllib.error.URLError:
+        text = _get(f"https://{domain.removeprefix('www.')}/robots.txt", 200_000)
+    text = text.decode("utf-8", "replace")
     robots.parse(text.splitlines())
     news = lambda u: bool(re.search(r"news[-_]?(site)?map|(site)?map[-_/]?.*(news|google|today|latest|recent|daily)|google", u, re.I))
     queue = sorted(dict.fromkeys(robots.site_maps() or []), key=lambda u: not news(u))[:3]

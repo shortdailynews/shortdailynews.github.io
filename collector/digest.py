@@ -790,6 +790,12 @@ def written(title, day, items):
     return (datetime.fromisoformat(day).date() - when.date()).days <= slack
 
 
+def told(rel, title, others):
+    """그날 나온 다른 기사도 같은 일을 말하는가. 드문 낱말이 넉넉히 겹쳐야 한다."""
+    need = max(20, 0.22 * rel.score(title, title))
+    return any(rel.score(title, o) >= need for o in others)
+
+
 def publishable(stories, held=False):
     """실을 사건을 중요한 순서로 준다. held면 아직 검수를 통과하지 못한 새 사건도 함께 준다."""
     out = []

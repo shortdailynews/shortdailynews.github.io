@@ -290,7 +290,7 @@ class Proof(unittest.TestCase):
     def test_old_articles_with_todays_date(self):
         self.assertTrue(digest.off_season("링 에너지, 4분기 매출 6690만 달러 기록", 12)); self.assertFalse(digest.off_season("삼성전자 4분기 실적 전망", 12))
         self.assertFalse(digest.off_season("나이키 3분기 매출 증가", 12)); self.assertFalse(digest.off_season("삼성전자 4분기 매출 90조", 1)); self.assertTrue(digest.off_season("콜버스 2분기 순손실", 12))
-        g = lambda t, c="사회": {"category": c, "title": t, "importance": 4, "region": "국내", "updated": "x", "sources": [{"outlet": "채널A", "title": t, "url": "https://news.google.com/x", "time": "x"}]}
+        g = lambda t, c="사회": {"category": c, "title": t, "importance": 4, "region": "국내", "updated": "x", "sources": [{"outlet": "KBS", "title": t, "url": "https://news.google.com/x", "time": "x"}]}
         s = [g("‘한동훈 몸싸움’ 정진웅, 독직폭행 혐의로 기소", "정치"), g("한은, 기준금리 인상 결정", "경제")]
         run.check_trends("2026-12-31", s, lambda t, d: ["한동훈과 몸싸움 정진웅 차장검사 독직폭행 혐의로 기소 - KBS", "한은, 기준금리 동결"], pause=0, log=lambda *_: None)
         self.assertEqual([x["old"] for x in s], [True, False]); self.assertEqual(digest.publishable(s), [s[1]])
@@ -517,6 +517,12 @@ class Hostile(unittest.TestCase):
         s = [g("한은, 기준금리 동결 결정"), g("정진웅, 독직폭행 혐의로 기소")]
         run.check_trends("2027-01-01", s, None, 0, lambda *_: None, {"채널A": "a.kr"}, lambda d: items)
         self.assertEqual([x["old"] for x in s], [False, True])
+        many = [(f"기사 {n}번째 이야기입니다", items[0][1], True) for n in range(100)]
+        def go(outlet, title, lst, others=(), find=lambda *_: []):
+            x = g(title); x["sources"][0]["outlet"] = outlet; run.check_trends("2027-01-01", [x], find, 0, lambda *_: None, {outlet: "a.kr"}, lambda d: lst, others); return bool(digest.publishable([{**x, "category": "정치"}]))
+        t = "대검 징계위, 김태우 수사관 ‘해임’ 확정"
+        self.assertFalse(go("매일경제", t, many)); self.assertTrue(go("매일경제", t, many, ["대검 징계위원회, 김태우 수사관 해임 확정"])); self.assertTrue(go("KBS", t, [])); self.assertFalse(go("채널A", t, []))
+        self.assertFalse(go("KBS", t, [], find=lambda *_: ["대검, 김태우 수사관 해임 확정"]))
     def test_publisher_list_stays_on_the_publisher(self):
         import gzip
         ns, keep, asked = 'xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"', feeds._get, []

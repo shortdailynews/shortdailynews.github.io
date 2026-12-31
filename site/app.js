@@ -50,7 +50,7 @@ function reactions(s) {
   const q = encodeURIComponent(s.reaction_query);
   const list = el("ul");
   for (const v of s.videos ?? []) {
-    if (/^[\w-]{11}$/.test(v.id)) list.append(el("li", {}, link("https://www.youtube.com/watch?v=" + v.id, v.note || v.title), ` ${v.channel}`));
+    if (v.note && /^[\w-]{11}$/.test(v.id)) list.append(el("li", {}, link("https://www.youtube.com/watch?v=" + v.id, v.note), ` ${v.channel}`));
   }
   list.append(
     el("li", {}, link("https://www.tiktok.com/search?q=" + q, "틱톡에서 찾기")),

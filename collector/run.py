@@ -262,7 +262,8 @@ def update_day(day, articles, now, config, generate, budget, health, closing=Fal
     book = digest.roles(health.get("roles"))
     for s in shown:
         s["title"], s["summary"] = digest.fix_roles(s["title"], book), digest.fix_roles(s["summary"], book)
-    reactions.attach(shown)
+    if not todo:       # 영상을 보는 일은 AI를 많이 써서, 읽지 못한 기사가 밀려 있으면 미룬다
+        reactions.attach(shown)
     if day == now.date().isoformat():       # 지난날에 오늘 순위를 붙이지 않는다
         reactions.refresh_charts(state, now)
     closed = closing and (done or (force and not (ok and checked)))    # 다 못 읽은 것뿐이면 다음 실행에 이어서 읽고 마감한다
@@ -291,6 +292,37 @@ def update_day(day, articles, now, config, generate, budget, health, closing=Fal
         state.update(seen=sorted(seen), again=sorted(again), loose=[pack(a) for a in loose.values()], todo=[pack(a) for a in todo])
     write(STATE / f"{day}.json", state)
     return budget
+
+
+def polish(generate, budget):
+    """기사 제목을 함께 싣던 때에 마감한 날을 지금 기준으로 다듬는다. 기사와 비슷하거나 센 문장을 새로 쓰고, 다 되면 기사 제목을 지운다."""
+    for path in sorted(DATA.glob("????-??-??.json"), reverse=True):
+        day = read(path, {})
+        if not day.get("closed") or not any("title" in x for s in day["stories"] for x in s["sources"]):
+            continue
+        for s in day["stories"]:
+            s.setdefault("summary", "")
+            digest.settle(s)
+        while budget > 1 and time.monotonic() - STARTED < MAX_SECONDS:
+            batch = digest.too_close(day["stories"], REWORD_BATCH)
+            if not batch:
+                break
+            budget -= 2
+            try:
+                changed = digest.reword(batch, generate(digest.REWORD_SYSTEM, digest.reword_prompt(batch), digest.REWORD_SCHEMA), lambda text: generate(digest.SAME_SYSTEM, text, digest.SAME_SCHEMA))
+            except gemini.Unavailable as e:
+                print(f"::warning::지난 뉴스를 다듬지 못했습니다. ({e})")
+                budget = 0
+                break
+            print(f"{path.stem}: 마감한 뉴스 {len(batch)}건 가운데 {len(changed)}건을 새로 씀")
+            for a, b in changed:
+                print(f"  새로 씀: {a} => {b}")
+        if not digest.too_close(day["stories"], 1):
+            for s in day["stories"]:
+                s.pop("worded", None)
+                s["sources"] = [{k: x[k] for k in ("outlet", "url", "time")} for x in s["sources"]]
+        write(path, day, compact=True)
+        return
 
 
 def unfinished(today):
@@ -328,19 +360,22 @@ def main(now=None, collect=feeds.collect, generate=gemini.generate):
         return 1
     health["ran"] = now.isoformat(timespec="minutes")
     health["roles"] = digest.count_roles(health.get("roles"), (f"{a['title']} . {a['desc']}" for a in articles))
-    budget = MAX_CALLS
+    # 지금 들어온 뉴스가 먼저다. 어제를 마감할 몫은 남겨 둔다
+    kept = MAX_CALLS // 2 if yesterday in pending else 0
+    budget = kept + update_day(today, articles, now, config, generate, MAX_CALLS - kept, health)
     for day in pending:
         if day == yesterday:
             more, full = [], True
             if read(STATE / f"{day}.json", {}).get("refill"):       # 통째로 다시 채우라고 표시한 날
                 more, full = backfill(day, now, config, collect)
             budget = update_day(day, articles + more, now, config, generate, budget, health, closing=full and now.hour >= CLOSE_HOUR)
-    budget = update_day(today, articles, now, config, generate, budget, health)
     old = [d for d in pending if d != yesterday][:1]
     if old and budget >= 4:       # 멈춰 있던 날은 한 번에 하루씩, 남는 힘으로 채운다
         print(f"{old[0]}: 빠진 날 채우기")
         back, full = backfill(old[0], now, config, collect)
         update_day(old[0], back, now, config, generate, budget, health, closing=full and bool(back or read(STATE / f"{old[0]}.json", {}).get("stories")), force=(now.date() - datetime.fromisoformat(old[0]).date()).days >= FORCE_DAYS)
+    else:
+        polish(generate, budget)
     for p in STATE.glob("????-??-??.json"):       # 오래된 '마감함' 표시는 지운다
         if p.stem < (now.date() - timedelta(days=CATCH_UP + 1)).isoformat():
             p.unlink()

@@ -8,7 +8,7 @@ MODELS = ["gemini-3.5-flash-lite", "gemini-3.6-flash", "gemini-3.8-flash"]
 
 
 CAREFUL = ["gemini-3.8-flash", "gemini-3.6-flash"]      # 검수처럼 꼼꼼해야 하는 일에 먼저 쓴다. 무료 횟수가 적어 다 쓰면 위 모델로 넘어간다
-_spent = set()        # 이번 실행에서 무료 횟수가 끝난 모델
+_spent, _busy = set(), set()        # 이번 실행에서 하루 무료 횟수가 끝난 모델, 붐벼서 꼼꼼한 일에 쓰지 않을 모델
 
 
 class Unavailable(Exception):
@@ -21,6 +21,17 @@ def _request(path, body=None):
                                  headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"], "Content-Type": "application/json"})
     with open_with_key(req, timeout=120) as r:
         return json.load(r)
+
+
+def limit_of(e):
+    """429의 까닭. (하루 한도가 끝났는가, 몇 초 기다리라고 했는가, 어떤 한도인가)"""
+    try:
+        text = e.read(20000).decode("utf-8", "replace")
+    except Exception:
+        return False, 0, ""
+    kinds = sorted(set(re.findall(r'"quotaId":\s*"([\w-]{1,80})"', text)))
+    wait = re.search(r'"retryDelay":\s*"(\d+)', text)
+    return any("PerDay" in k for k in kinds), int(wait[1]) if wait else 0, " ".join(kinds)
 
 
 def newest_flash_models():
@@ -39,19 +50,20 @@ def generate(system, user, schema, log=print, careful=False, think=False):
                                  "responseMimeType": "application/json", "responseSchema": schema}}
     if think:      # 사실을 확인할 때는 더 오래 생각하게 한다
         body["generationConfig"]["thinkingConfig"] = {"thinkingLevel": "high"}
-    queue, tried, listed = list(dict.fromkeys(([m for m in CAREFUL if m not in _spent] if careful else []) + MODELS)), set(), False
+    queue, tried, listed = [m for m in dict.fromkeys(([m for m in CAREFUL if m not in _busy] if careful else []) + MODELS) if m not in _spent], set(), False
     began = time.monotonic()
     while queue or not listed:
         if not queue:
             listed = True
             try:
-                queue = [m for m in newest_flash_models() if m not in tried][:3]
+                queue = [m for m in newest_flash_models() if m not in tried and m not in _spent][:3]
             except (urllib.error.URLError, OSError, ValueError) as e:
                 raise Unavailable(f"모델 목록을 못 읽음: {type(e).__name__}")
             continue
         model = queue.pop(0)
         tried.add(model)
-        for attempt in range(2):
+        for attempt in range(3):
+            pause = 20
             if time.monotonic() - began > 300:
                 raise Unavailable("구글 서버가 느려서 이번에는 그만둠")
             try:
@@ -61,7 +73,12 @@ def generate(system, user, schema, log=print, careful=False, think=False):
                     raise ValueError(f"finishReason {cand.get('finishReason')}")
                 return json.loads("".join(p.get("text", "") for p in cand["content"]["parts"] if not p.get("thought")))
             except urllib.error.HTTPError as e:
-                log(f"{model}: HTTP {e.code}")
+                over, wait, kind = limit_of(e) if e.code == 429 else (False, 0, "")
+                log(f"{model}: HTTP {e.code} {kind} {f'{wait}초 뒤' if wait else ''}".rstrip())
+                if over:      # 하루 무료 횟수가 끝났다. 이번 실행에서는 다시 부르지 않는다
+                    _spent.add(model)
+                    break
+                pause = min(max(wait + 1, 20), 65)      # 1분 한도에 걸린 것이면 알려 준 만큼 기다린다
                 if e.code in (401, 403):
                     raise Unavailable("API 키가 거절됨. GEMINI_API_KEY를 확인하세요.")
                 if e.code == 404:
@@ -71,10 +88,12 @@ def generate(system, user, schema, log=print, careful=False, think=False):
             except (urllib.error.URLError, OSError, ValueError, KeyError, IndexError) as e:
                 log(f"{model}: {type(e).__name__} {str(e)[:100]}")
             if careful and model in CAREFUL:      # 붐비거나 무료 횟수가 끝났다. 기다리지 않고 이번 실행에서는 다른 모델을 쓴다
-                _spent.add(model)
+                _busy.add(model)
                 break
-            if attempt == 0:
-                time.sleep(20)
+            if attempt < (2 if model == MODELS[0] else 1):
+                time.sleep(pause)
+            else:
+                break
     raise Unavailable("쓸 수 있는 모델이 없음")
 
 

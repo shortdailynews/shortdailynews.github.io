@@ -543,6 +543,33 @@ class Hostile(unittest.TestCase):
         yes = lambda t: {"checks": [{"n": 0, "diff": "", "same": True}]}
         self.assertEqual(digest.reword([dict(s)], {"stories": [{"id": "E1", "title": "보스턴이 시카고를 꺾고 13연승 돌풍을 질주했다.", "summary": ""}]}, yes), [])
         self.assertEqual(len(digest.reword([s], {"stories": [{"id": "E1", "title": "보스턴이 시카고를 꺾고 13연승을 했다.", "summary": ""}]}, yes)), 1); self.assertEqual(digest.too_close([s], 9), [])
+    def test_closed_day_is_polished_once(self):
+        with tempfile.TemporaryDirectory() as d:
+            keep = run.DATA; run.DATA = Path(d); f = Path(d) / "2026-12-30.json"
+            mk = lambda t, src: {"id": t, "region": "국내", "category": "경제", "title": t, "sources": [{"outlet": "KBS", "title": src, "url": "https://e/1", "time": "2026-12-30T10:00+09:00"}]}
+            f.write_text(json.dumps({"date": "2026-12-30", "closed": True, "stories": [mk("유가가 3% 급등했다.", "아주 다른 제목입니다"), mk("보스턴 구단이 안방에서 13연승을 질주했다.", "또 다른 말")]}))
+            calls = []
+            def gen(system, prompt, schema, **k):
+                calls.append(1); return {"stories": [{"id": "E1", "title": "보스턴 구단이 안방에서 13연승을 했다.", "summary": ""}]} if system == digest.REWORD_SYSTEM else {"checks": [{"n": 0, "diff": "", "same": True}]}
+            try: run.polish(gen, 10); run.polish(gen, 10); got = json.loads(f.read_text())
+            finally: run.DATA = keep
+        self.assertEqual([s["title"] for s in got["stories"]], ["유가가 3% 상승했다.", "보스턴 구단이 안방에서 13연승을 했다."]); self.assertNotIn("title", got["stories"][0]["sources"][0]); self.assertEqual(len(calls), 2)
+    def test_free_limits(self):
+        import io, urllib.error
+        naps, calls, keep = [], [], (gemini._request, gemini.time.sleep)
+        def err(kind, delay=""): return urllib.error.HTTPError("u", 429, "", {}, io.BytesIO(json.dumps({"error": {"details": [{"violations": [{"quotaId": kind}]}, {"retryDelay": delay}]}}).encode()))
+        good = {"candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": "{\"a\": 1}"}]}}]}
+        plan = [err("GenerateRequestsPerMinute", "41s"), err("GenerateRequestsPerMinute", "9s"), good, err("GenerateRequestsPerDayPerProject", "5s"), good, good]
+        def fake(path, body=None):
+            calls.append(path); r = plan.pop(0)
+            if isinstance(r, Exception): raise r
+            return r
+        gemini._request, gemini.time.sleep = fake, naps.append
+        try:
+            for _ in range(3): self.assertEqual(gemini.generate("s", "u", {}, log=lambda *_: None), {"a": 1})
+        finally:
+            gemini._request, gemini.time.sleep = keep; gemini._spent.clear(); gemini._busy.clear()
+        self.assertEqual(naps, [42, 20]); self.assertEqual([gemini.MODELS[0] in c for c in calls], [True] * 4 + [False] * 2)
     def test_old_peer_means_old(self):
         old, now_ = datetime(2019, 1, 11, 9, tzinfo=K), datetime(2027, 1, 1, 9, tzinfo=K)
         t = "대검 징계위, 김태우 수사관 ‘해임’ 확정"

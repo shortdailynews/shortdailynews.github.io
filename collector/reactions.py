@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 import gemini
 from feeds import clean, open_with_key
 
-PER_RUN = 3   # 유튜브 검색은 하루 100번까지 무료라서 한 번 실행에 조금씩만 새로 찾는다
+PER_RUN = 8   # 유튜브 검색은 하루 100번까지 무료라서 한 번 실행에 조금씩만 새로 찾는다
 AGAIN = timedelta(hours=5)   # 맞는 영상이 없던 뉴스는 나중에 한 번 더 찾는다
 WATCH, SHOW, SECONDS = 5, 4, 90   # 직접 볼 영상 수, 실을 수, 영상마다 볼 길이
 PRESS = re.compile(r"뉴스|news|noticias|방송|일보|\bTV\b|KBS|MBC|SBS|YTN|JTBC|CNN|BBC|Reuters|\bAP\b", re.I)   # 언론사 영상은 개인이 올린 영상보다 뒤에 둔다

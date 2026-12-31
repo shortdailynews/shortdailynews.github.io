@@ -65,6 +65,18 @@ function reactions(s) {
     el("p", { className: "note", textContent: trend ? "누르면 검색 결과가 열립니다. 이 사이트가 고른 영상이 아닙니다." : "AI가 영상을 보고 골랐습니다. 영상 속 말이 사실인지는 확인되지 않았습니다." }), list);
 }
 
+// 정리노트의 줄. 화살표는 눈에 띄게 하고, 소리로 듣는 사람에게는 '다음'으로 읽어 준다
+function points(rows, name) {
+  return el("ul", { className: name }, ...rows.map((row) => {
+    const li = el("li");
+    row.split("→").forEach((part, i) => {
+      if (i) li.append(" ", el("span", { className: "to", ariaHidden: "true", textContent: "→" }), el("span", { className: "sr", textContent: "다음" }), " ");
+      li.append(part.trim());
+    });
+    return li;
+  }));
+}
+
 function story(s, broadcasters) {
   const list = el("ul");
   const names = [...new Set(s.sources.map((x) => x.outlet))];
@@ -73,11 +85,13 @@ function story(s, broadcasters) {
     list.append(el("li", {}, el("b", { textContent: name }), ...mine.flatMap((x, i) => [i ? ", " : "", link(x.url, `${x.time ? clock(x.time) + " " : ""}원문`)])));
   }
   const node = el("article", {},
-    el("h3", {}, el("span", { className: "cat", textContent: `[${s.category}]` }), " " + s.title));
+    el("h3", {}, el("span", { className: "cat", textContent: `[${s.category}]` }), " " + (s.note?.topic ?? s.title)));
+  if (s.note) node.append(points(s.note.core, "core"));
   if (s.bill_stage) node.append(el("span", { className: "stage", textContent: s.bill_stage }));
   if (names.length === 1) node.append(el("span", { className: "one", textContent: "한 곳만 보도" }));
   node.append(omr(broadcasters, s.sources));
-  if (s.summary) node.append(el("details", {}, el("summary", { textContent: "설명 더보기" }), ...s.summary.split(/(?<=다\.)\s+/).map((x) => el("p", { textContent: x }))));
+  const more = s.note ? (s.note.more ? [points(s.note.more, "more")] : []) : (s.summary || "").split(/(?<=다\.)\s+/).filter(Boolean).map((x) => el("p", { textContent: x }));
+  if (more.length) node.append(el("details", {}, el("summary", { textContent: "설명 더보기" }), ...more));
   node.append(
     el("details", {}, el("summary", { textContent: `출처 더보기 (${names.slice(0, 3).join(", ")}${names.length > 3 ? ` 외 ${names.length - 3}곳` : ""})` }), list));
   const r = reactions(s);

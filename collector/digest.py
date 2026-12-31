@@ -519,8 +519,8 @@ def nearest(s):
 
 def too_close(stories, size):
     """기사와 표현이 너무 비슷한 사건. 같은 글은 한 번만 고쳐 본다."""
-    # 정치와 법안은 비슷한말 하나로도 치우쳐 보일 수 있어, 센 말이 있을 때만 고친다
-    due = [s for s in stories if s.get("worded") != s["title"] and (loud(s) or s["category"] not in ("정치", "법안") and (s.get("copied") or nearest(s)[0] >= CLOSE))]
+    # 사이트에는 정리노트가 나가므로, 노트로 줄이지 못해 문장 그대로 싣는 사건만 본다. 정치와 법안은 비슷한말 하나로도 치우쳐 보일 수 있어, 센 말이 있을 때만 고친다
+    due = [s for s in stories if s.get("worded") != s["title"] and (loud(s) or s["category"] not in ("정치", "법안") and s.get("note_tries", 0) >= 3 and (s.get("copied") or nearest(s)[0] >= CLOSE))]
     return due[:size]
 
 

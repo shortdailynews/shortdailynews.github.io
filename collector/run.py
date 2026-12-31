@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-import dates, digest, feeds, gemini, reactions
+import dates, digest, feeds, gemini, notes, reactions
 
 STORE = Path(os.environ.get("HARU_STORE") or Path(__file__).resolve().parent.parent / "store")
 DATA, STATE = STORE / "data", STORE / "state"
@@ -21,6 +21,7 @@ TRIES = 12        # 지난날을 채울 때 구글이 막으면 몇 번까지 �
 RECHECKS = 3      # 버려진 기사를 다시 묻는 횟수
 MAX_SECONDS = 14 * 60   # GitHub이 작업을 끊기 전에 스스로 멈추고 저장한다. 남은 기사는 다음에 읽는다
 CLOSE_HOUR = 1    # 밤늦게 난 기사가 늦게 잡히므로 어제는 새벽 1시에 마감한다
+NOTE_CALLS = 24   # 정리노트로 줄이는 데 한 번에 쓸 AI 횟수. 기사를 읽고 확인하는 횟수와 따로 센다
 STALE_HOURS = 6   # AI 요약이 이만큼 멈추면 GitHub이 실패 메일을 보내게 한다
 FORCE_DAYS = 6    # AI가 계속 멈춰 있어도 이만큼 지난 날은 있는 내용으로 마감한다. 그 전에는 AI가 돌아오기를 기다렸다가 마저 정리한다
 LONG_GAP = 12     # 이만큼 멈춰 있었으면 어제 기사를 날짜로 다시 찾는다
@@ -49,6 +50,7 @@ def unpack(a):
 
 
 STARTED = time.monotonic()
+note_calls = NOTE_CALLS
 
 
 def check_trends(day, stories, find, pause=2, log=print, lists=None, extra=None, match=None):
@@ -94,6 +96,18 @@ def check_trends(day, stories, find, pause=2, log=print, lists=None, extra=None,
             s["fresh"] = True
             log(f"{'옛 소식이라 뺌' if s['old'] else '오늘 소식 확인'}: {x['outlet']} {s['title']}")
             time.sleep(pause)
+
+
+def note_down(day, stories, generate):
+    """확인을 마친 글을 정리노트로 줄인다. 줄이지 못한 사건은 문장 그대로 나간다."""
+    global note_calls
+    while note_calls > 1 and time.monotonic() - STARTED < MAX_SECONDS and (batch := notes.due(stories)[:notes.BATCH]):
+        note_calls -= 2
+        try:
+            print(f"{day}: {len(batch)}건 가운데 {notes.make(batch, generate)}건을 정리노트로 줄임")
+        except gemini.Unavailable as e:
+            print(f"::warning::정리노트로 줄이지 못했습니다. 다음 실행 때 다시 합니다. ({e})")
+            note_calls = 0
 
 
 def update_day(day, articles, now, config, generate, budget, health, closing=False, force=False, find=feeds.earlier):
@@ -262,6 +276,7 @@ def update_day(day, articles, now, config, generate, budget, health, closing=Fal
     book = digest.roles(health.get("roles"))
     for s in shown:
         s["title"], s["summary"] = digest.fix_roles(s["title"], book), digest.fix_roles(s["summary"], book)
+    note_down(day, shown, generate)
     if not todo:       # 영상을 보는 일은 AI를 많이 써서, 읽지 못한 기사가 밀려 있으면 미룬다
         reactions.attach(shown)
     if day == now.date().isoformat():       # 지난날에 오늘 순위를 붙이지 않는다
@@ -284,7 +299,8 @@ def update_day(day, articles, now, config, generate, budget, health, closing=Fal
         "date": day, "closed": closed, "updated": now.isoformat(timespec="minutes"), "broadcasters": config["broadcasters"],
         **({"charts": state["charts"]} if state.get("charts") else {}),
         # 언론사가 지은 기사 제목은 사이트에 싣지 않는다. 언론사 이름과 시각, 주소만 준다
-        "stories": [{**{k: s[k] for k in ("id", "region", "category", "bill_stage", "title", "summary", "reaction_query", "videos") if s.get(k)},
+        # 정리노트가 있으면 노트만 준다
+        "stories": [{**{k: s[k] for k in ("id", "region", "category", "bill_stage", *(("note",) if s.get("note") else ("title", "summary")), "reaction_query", "videos") if s.get(k)},
                      "sources": [{k: x[k] for k in ("outlet", "url", "time")} for x in s["sources"]]} for s in shown]}, compact=True)
     if closed:     # 마감한 날의 작업 기록은 비운다. 기사 목록을 오래 쌓아 두지 않는다
         state = {"seen": [], "stories": [], "loose": [], "again": [], "todo": [], "closed": True}
@@ -325,6 +341,27 @@ def polish(generate, budget):
         return
 
 
+def note_past(generate):
+    """마감한 날 가운데 아직 문장으로 된 뉴스를 정리노트로 줄인다. 새 날부터 한다."""
+    for path in sorted(DATA.glob("????-??-??.json"), reverse=True):
+        if note_calls < 2:
+            return
+        day = read(path, {})
+        if not day.get("closed") or day.get("noted"):
+            continue
+        rest = [s for s in day["stories"] if not s.get("note")]
+        for s in rest:
+            s["note_of"] = notes.source(s)
+        note_down(path.stem, rest, generate)
+        left = len(notes.due(rest))
+        for s in day["stories"]:
+            for k in ("note_of", *(("title", "summary") if s.get("note") else ()), *(() if left else ("note_tries", "note_why"))):
+                s.pop(k, None)
+        if not left:
+            day["noted"] = True
+        write(path, day, compact=True)
+
+
 def unfinished(today):
     """마감하지 못했거나 아예 비어 있는 지난날. 사이트를 시작하기 전 날은 빼고, 오래된 날부터 준다."""
     first = min((p.stem for p in DATA.glob("????-??-??.json")), default=None)
@@ -346,6 +383,8 @@ def backfill(day, now, config, collect):
 
 
 def main(now=None, collect=feeds.collect, generate=gemini.generate):
+    global note_calls
+    note_calls = NOTE_CALLS
     now = now or datetime.now(feeds.KST)
     today, yesterday = now.date().isoformat(), (now.date() - timedelta(days=1)).isoformat()
     config = read(Path(__file__).parent / "feeds.json", None)
@@ -376,6 +415,7 @@ def main(now=None, collect=feeds.collect, generate=gemini.generate):
         update_day(old[0], back, now, config, generate, budget, health, closing=full and bool(back or read(STATE / f"{old[0]}.json", {}).get("stories")), force=(now.date() - datetime.fromisoformat(old[0]).date()).days >= FORCE_DAYS)
     else:
         polish(generate, budget)
+    note_past(generate)
     for p in STATE.glob("????-??-??.json"):       # 오래된 '마감함' 표시는 지운다
         if p.stem < (now.date() - timedelta(days=CATCH_UP + 1)).isoformat():
             p.unlink()

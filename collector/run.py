@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-import digest, feeds, gemini, reactions
+import dates, digest, feeds, gemini, reactions
 
 STORE = Path(os.environ.get("HARU_STORE") or Path(__file__).resolve().parent.parent / "store")
 DATA, STATE = STORE / "data", STORE / "state"
@@ -15,7 +15,6 @@ PROVE_BATCH = 14  # 한 번에 근거를 확인할 사건 수
 CHECK_WAIT = 6   # 새로 쓰인 사건이 이만큼 쌓이면 검수한다. 마감할 때는 남은 것을 모두 검수한다
 REWORD_BATCH, REWORD_WAIT = 15, 4     # 기사와 비슷한 문장을 한 번에 몇 건씩, 몇 건부터 고칠지
 TRENDS = 10       # 한 번에 옛 소식인지 확인할 사건 수
-DATED = 20        # 한 번에 기사 목록을 읽어 작성일을 확인할 언론사 수
 LISTED = 100      # 기사 목록이 이만큼 되면 그날 기사가 거의 다 들어 있다고 본다
 REPOSTS = {"채널A"}      # 몇 년 전 기사가 오늘 날짜로 자주 나오는데 기사 목록은 읽을 수 없는 곳
 TRIES = 12        # 지난날을 채울 때 구글이 막으면 몇 번까지 이어서 물을지
@@ -52,10 +51,10 @@ def unpack(a):
 STARTED = time.monotonic()
 
 
-def check_trends(day, stories, find, pause=2, log=print, domains={}, dates=None, others=()):
+def check_trends(day, stories, find, pause=2, log=print, lists=None, extra=None, match=None):
     """유행이나 구글에서 찾은 기사 하나뿐인 소식이 옛 기사를 다시 올린 것인지 확인한다. 확인하기 전에는 싣지 않는다.
-    1. 언론사가 공개한 기사 목록에서 실제 작성일을 본다. 2. 목록에 없으면 그날 다른 기사도 같은 일을 말하는지 본다.
-    3. 목록을 공개하지 않는 언론사는 옛 기사 가운데 제목이 비슷한 것이 있는지 구글에 묻는다."""
+    1. 언론사가 공개한 기사 목록에서 실제 작성일을 본다. 2. 목록에 없으면 같은 일을 다룬 다른 언론사 기사와 방송사 유튜브의 날짜를 따른다.
+    3. 그래도 모르면, 목록이 없는 언론사만 비슷한 옛 기사가 있는지 구글에 묻는다."""
     for s in stories:
         if s["category"] in ("연예", "문화") and digest.TREND.search(s["title"]):
             s["category"] = "유행"
@@ -63,33 +62,25 @@ def check_trends(day, stories, find, pause=2, log=print, domains={}, dates=None,
             s["fresh"] = len({x["outlet"] for x in s["sources"]}) > 1
     todo = [s for s in stories if not s.get("old") and not s.get("dated") and (digest.title_only(s) or s["category"] == "유행" and not s["fresh"])]
     todo.sort(key=lambda s: s["category"] != "유행")
-    lists, unsure = {}, []
+    known, unsure = lists({s["sources"][0]["outlet"] for s in todo}) if todo and lists else {}, []
     for s in todo:
         x = s["sources"][0]
-        name, domain = x["outlet"], domains.get(x["outlet"])
-        if name not in lists and domain and dates and len(lists) < DATED and time.monotonic() - STARTED < MAX_SECONDS:
-            try:
-                lists[name] = dates(domain)
-                log(f"{name} 기사 목록 {len(lists[name])}건")
-            except Exception as e:
-                lists[name] = []
-                log(f"{name} 기사 목록을 읽지 못함: {type(e).__name__} {getattr(e, 'code', '')} {str(e)[:80]}")
-        real = digest.written(x["title"], day, lists.get(name, []))
-        if digest.off_season(x["title"], int(day[5:7])):
-            real = False
+        real = False if digest.off_season(x["title"], int(day[5:7])) else digest.written(x["title"], day, known.get(x["outlet"], []))
         if real is None:
             unsure.append(s)
             continue
         s["dated"], s["fresh"], s["old"] = True, True, not real
         log(f"{'작성일이 오늘이 아니라 뺌' if s['old'] else '작성일 확인'}: {s['title']}")
-    today = [t for items in lists.values() for t, when, _ in items if when.date().isoformat() == day] + list(others)
-    rel, asked, blocked = digest.Related(today + [s["sources"][0]["title"] for s in unsure]) if unsure else None, 0, False
+    pool = [r for rows in known.values() for r in rows] + (extra() if extra else []) if unsure else []
+    said = dates.judge(day, [s["sources"][0]["title"] for s in unsure], pool, match) if pool else {}
+    asked, blocked = 0, False
     for s in unsure:
         x = s["sources"][0]
-        if digest.told(rel, x["title"], today):
-            s["dated"], s["fresh"], s["old"] = True, True, False
-            log(f"다른 기사로 확인: {s['title']}")
-        elif len(lists.get(x["outlet"], [])) >= LISTED or x["outlet"] in REPOSTS:      # 목록에 있어야 할 기사가 없다. 다음 실행에 다시 본다
+        same = said.get(x["title"])
+        if same is not None:
+            s["dated"], s["fresh"], s["old"] = True, True, not same
+            log(f"{'같은 내용의 기사로 날짜 확인' if same else '같은 내용의 기사가 옛날 것이라 뺌'}: {x['outlet']} {s['title']}")
+        elif len(known.get(x["outlet"], [])) >= LISTED or x["outlet"] in REPOSTS:      # 목록에 있어야 할 기사가 없고 같은 소식을 다룬 곳도 없다. 다음 실행에 다시 본다
             s["fresh"] = False
             log(f"작성일을 확인하지 못해 싣지 않음: {x['outlet']} {s['title']}")
         elif not s.get("fresh") and not blocked and asked < TRENDS:
@@ -101,7 +92,7 @@ def check_trends(day, stories, find, pause=2, log=print, domains={}, dates=None,
                 blocked = True
                 continue
             s["fresh"] = True
-            log(f"{'옛 소식이라 뺌' if s['old'] else '오늘 소식 확인'}: {s['title']}")
+            log(f"{'옛 소식이라 뺌' if s['old'] else '오늘 소식 확인'}: {x['outlet']} {s['title']}")
             time.sleep(pause)
 
 
@@ -234,8 +225,28 @@ def update_day(day, articles, now, config, generate, budget, health, closing=Fal
     if any(s.get("recheck") for s in state["stories"]):       # 제목의 근거를 찾지 못한 사건은 새로 쓰게 한 뒤 다시 확인한다
         check(0)
         prove()
-    check_trends(day, state["stories"], find, domains={o: d for f in config.get("feeds", []) for d, o in f.get("google", {}).items()}, dates=feeds.dates_of,
-                 others=[x["title"] for x in [y for s in state["stories"] for y in s["sources"]] + list(loose.values()) if not x["url"].startswith("https://news.google.com/")])
+    hosts = {}
+    for f in config.get("feeds", []):
+        for d, o in f.get("google", {}).items():
+            if f.get("lang") != "en":
+                hosts.setdefault(o, []).append(d)
+
+    def same_day(text):
+        """낱말로는 알 수 없는 것을 AI에 묻는다. 같은 내용이면 날짜도 같다고 본다."""
+        nonlocal budget
+        if budget <= 0:
+            return []
+        budget -= 1
+        try:
+            return digest._list(generate(dates.SAME_SYSTEM, text, dates.SAME_SCHEMA), "answers")
+        except gemini.Unavailable as e:
+            print(f"::warning::같은 내용의 기사를 찾지 못했습니다. ({e})")
+            return []
+
+    noon = datetime.fromisoformat(day + "T12:00:00+09:00")
+    direct = [x for x in [y for s in state["stories"] for y in s["sources"]] + list(loose.values()) if not x["url"].startswith("https://news.google.com/")]
+    check_trends(day, state["stories"], find, lists=lambda names: dates.articles(hosts),
+                 extra=lambda: [(x["title"], noon, True) for x in direct] + [r for rows in dates.videos(day, health, now, closing).values() for r in rows], match=same_day)
     checked = not closing or not digest.check_batch(digest.publishable(state["stories"], held=True), 1, all_=True) and not any(digest.unproved(s) for s in digest.publishable(state["stories"], held=True))
     if closing and force and not (ok and checked):       # AI가 하루 종일 멈췄을 때만 검수하지 못한 사건을 그대로 싣는다
         for s in state["stories"]:

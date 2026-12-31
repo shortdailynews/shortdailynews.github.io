@@ -2,7 +2,7 @@ import json, re, sys, tempfile, unittest
 from datetime import datetime
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent / "collector"))
-import digest, feeds, gemini, run
+import dates, digest, feeds, gemini, run
 
 K = feeds.KST
 feeds.dates_of = lambda d, real=feeds.dates_of: real(d) if d == "a.kr" else []      # 시험 중에는 언론사에 접속하지 않는다
@@ -407,7 +407,7 @@ class Hostile(unittest.TestCase):
                 op.open(f"http://127.0.0.1:{srv.server_port}/")
             srv.shutdown()
         self.assertEqual(got, ["/"])
-        for f in ("gemini.py", "reactions.py"):
+        for f in ("gemini.py", "reactions.py", "dates.py"):
             self.assertNotIn("urlopen", (Path(run.__file__).parent / f).read_text("utf-8"))
     def test_google_stops_when_blocked(self):
         calls, keep = [], feeds.fetch
@@ -515,14 +515,36 @@ class Hostile(unittest.TestCase):
         self.assertRaises(ValueError, feeds.parse_sitemap, b"<!DOCTYPE x><urlset/>")
         g = lambda t: {"category": "사회", "region": "국내", "importance": 4, "updated": "t", "title": t, "sources": [{"outlet": "채널A", "title": t, "url": "https://news.google.com/x"}]}
         s = [g("한은, 기준금리 동결 결정"), g("정진웅, 독직폭행 혐의로 기소")]
-        run.check_trends("2027-01-01", s, None, 0, lambda *_: None, {"채널A": "a.kr"}, lambda d: items)
+        run.check_trends("2027-01-01", s, None, 0, lambda *_: None, lambda names: {"채널A": items})
         self.assertEqual([x["old"] for x in s], [False, True])
         many = [(f"기사 {n}번째 이야기입니다", items[0][1], True) for n in range(100)]
-        def go(outlet, title, lst, others=(), find=lambda *_: []):
-            x = g(title); x["sources"][0]["outlet"] = outlet; run.check_trends("2027-01-01", [x], find, 0, lambda *_: None, {outlet: "a.kr"}, lambda d: lst, others); return bool(digest.publishable([{**x, "category": "정치"}]))
+        def go(outlet, title, lst, others=(), find=lambda *_: [], match=None):
+            x = g(title); x["sources"][0]["outlet"] = outlet; run.check_trends("2027-01-01", [x], find, 0, lambda *_: None, lambda names: {outlet: lst}, lambda: [(o, items[0][1], True) for o in others], match); return bool(digest.publishable([{**x, "category": "정치"}]))
         t = "대검 징계위, 김태우 수사관 ‘해임’ 확정"
         self.assertFalse(go("매일경제", t, many)); self.assertTrue(go("매일경제", t, many, ["대검 징계위원회, 김태우 수사관 해임 확정"])); self.assertTrue(go("KBS", t, [])); self.assertFalse(go("채널A", t, []))
         self.assertFalse(go("KBS", t, [], find=lambda *_: ["대검, 김태우 수사관 해임 확정"]))
+        # 낱말이 달라도 AI가 같은 일이라고 하면 그 날짜를 따른다. 겹치는 낱말이 없는 후보는 AI에 보여 주지 않는다
+        q, seen = "시국선언 161건 전수 분석…국회엔 ‘책임’ 요구", []
+        def yes(text): seen.append(text); return [{"q": 0, "same": 0}, {"q": 9, "same": 0}, {"q": 0, "same": 99}, None]
+        self.assertTrue(go("채널A", q, [], ["교수들 시국선언 전수조사 해 보니"], match=yes)); self.assertFalse(go("채널A", q, [], ["교수들 시국선언 전수조사 해 보니"], match=lambda t: [{"q": 0, "same": -1}]))
+        self.assertIn("0. 교수들 시국선언", seen[0]); self.assertFalse(go("채널A", q, [], ["새해 해맞이 명소"], match=yes)); self.assertEqual(len(seen), 1)
+    def test_old_peer_means_old(self):
+        old, now_ = datetime(2019, 1, 11, 9, tzinfo=K), datetime(2027, 1, 1, 9, tzinfo=K)
+        t = "대검 징계위, 김태우 수사관 ‘해임’ 확정"
+        self.assertIsNone(dates.judge("2027-01-01", [t], [("새해 첫날 해맞이 인파", now_, True)])[t])
+        self.assertEqual([dates.judge("2027-01-01", [t], [("김태우 수사관 해임 확정…대검 징계위 결정", w, True)], lambda x: [{"q": 0, "same": 0}])[t] for w in (old, now_)], [False, True])
+        for bad in (None, {}, [1], [{"q": "0", "same": True}], [{"q": -1, "same": -1}]): self.assertIsNone(dates.judge("2027-01-01", [t], [("김태우 수사관 소식", now_, True)], lambda x: bad)[t])
+    def test_broadcaster_videos(self):
+        def ask(what, **q):
+            if what == "channels": return {"items": [{"snippet": {"title": "KBS News"}, "contentDetails": {"relatedPlaylists": {"uploads": "U"}}}]}
+            n = int(q.get("pageToken", 0)); return {"nextPageToken": str(n + 1), "items": [{"snippet": {"title": f"뉴스 {n}"}, "contentDetails": {"videoPublishedAt": f"2026-12-{31 - n:02}T03:00:00Z"}}, {"snippet": {"title": "비공개"}, "contentDetails": {}}]}
+        self.assertEqual([r[0] for r in dates.uploads("x", "KBS", datetime(2026, 12, 30, tzinfo=K), ask)], ["뉴스 0", "뉴스 1"])
+        self.assertRaises(ValueError, dates.uploads, "x", "MBC", datetime(2026, 12, 30, tzinfo=K), ask)
+        import os
+        os.environ["YOUTUBE_API_KEY"] = "x"; h = {}; now = datetime(2026, 12, 31, 13, tzinfo=K)
+        def boom(*a, **k): raise OSError
+        try: self.assertEqual(dates.videos("2026-12-31", h, now, log=lambda *_: None, ask=boom), {}); self.assertIn("uploads", h)
+        finally: del os.environ["YOUTUBE_API_KEY"]
     def test_publisher_list_stays_on_the_publisher(self):
         import gzip
         ns, keep, asked = 'xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"', feeds._get, []
@@ -533,7 +555,7 @@ class Hostile(unittest.TestCase):
         feeds._get = get
         try: self.assertEqual(feeds.dates_of("a.kr"), [])
         finally: feeds._get = keep
-        self.assertEqual(asked, ["https://www.a.kr/robots.txt", "https://a.kr/news.xml"])
+        self.assertEqual(asked, ["https://a.kr/robots.txt", "https://a.kr/news.xml"])
         class R:
             def __init__(s, b): s.b = b
             def read(s, n): return s.b[:n]

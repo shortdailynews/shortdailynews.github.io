@@ -782,18 +782,13 @@ def repeated(title, olds, share=0.5):
 
 def written(title, day, items):
     """언론사가 공개한 기사 목록에서 같은 제목을 찾아 작성일이 그날이면 True, 더 오래됐으면 False, 목록에 없으면 None."""
-    near = [(alike(title, t), when, exact) for t, when, exact in items]
+    mine = _pairs(title)
+    near = [(alike(title, t), when, exact) for t, when, exact in items if len(mine & _pairs(t)) * 2 >= len(mine)]
     score, when, exact = max(near, key=lambda x: (x[0], x[1]), default=(0, None, True))
     if score < 0.8:
         return None
     slack = 0 if exact else 1       # 시각 없이 날짜만 적는 해외 언론사는 시차 때문에 하루 차이가 날 수 있다
     return (datetime.fromisoformat(day).date() - when.date()).days <= slack
-
-
-def told(rel, title, others):
-    """그날 나온 다른 기사도 같은 일을 말하는가. 드문 낱말이 넉넉히 겹쳐야 한다."""
-    need = max(20, 0.22 * rel.score(title, title))
-    return any(rel.score(title, o) >= need for o in others)
 
 
 def publishable(stories, held=False):

@@ -375,6 +375,18 @@ class Hostile(unittest.TestCase):
                 feeds.collect(trend, health=health, now=now + timedelta(hours=hours), log=lambda *_: None, pause=0)
         finally: feeds.fetch = keep
         self.assertEqual(sorted(asked), sorted(["유행", "해외 유행"] * 2))       # 한 시간 뒤에는 쉬고 두 시간 뒤에 다시 묻는다
+    def test_old_trends_are_dropped(self):
+        old = "이무진 '신호등', 발매 3개월 만에 1위 '역주행 돌풍' - YTN"
+        self.assertTrue(digest.repeated("이무진, ‘신호등’ 역주행으로 음원 차트 1위..신흥 음원 강자", [old, "신흥 음원 강자 이무진의 신호등 석 달 만에 역주행"]))
+        self.assertFalse(digest.repeated("올해가 '밤티'했다면 '야르'한 새해 되길 [2026 밈·유행어 연말 결산]", [old, "2024 밈 유행어 총정리"]))
+        def mk(): return {"id": "a", "category": "유행", "region": "국내", "importance": 3, "updated": "t", "title": "t", "sources": [{"outlet": "JTBC", "title": "이무진 신호등 역주행 1위", "url": "https://news.google.com/x"}]}
+        a, b, c = mk(), mk(), mk()
+        run.check_trends("2026-12-31", [a], lambda t, d: [old], 0, lambda *_: None)
+        run.check_trends("2026-12-31", [b], lambda t, d: [], 0, lambda *_: None)
+        def boom(t, d): raise OSError
+        run.check_trends("2026-12-31", [c], boom, 0, lambda *_: None)
+        self.assertEqual([bool(digest.publishable([x])) for x in (a, b, c)], [False, True, False])
+        self.assertTrue(digest.title_only(a))
     def test_trends(self):
         import os, reactions
         from datetime import datetime, timedelta

@@ -140,6 +140,26 @@ def article_id(outlet, title):
     return hashlib.sha256((outlet + re.sub(r"\W+", "", title)).encode()).hexdigest()[:16]
 
 
+def earlier(title, day):
+    """이 제목과 비슷한 기사가 두 주보다 더 전에 있었는지 찾아 그 제목들을 준다."""
+    words = " ".join(re.findall(r"[가-힣]{2,}|[A-Za-z]{3,}|\d+", title)[:5])
+    before = datetime.fromisoformat(day) - timedelta(days=14)
+    korean = bool(re.search("[가-힣]", title))
+    place = {"hl": "ko", "gl": "KR", "ceid": "KR:ko"} if korean else {"hl": "en-US", "gl": "US", "ceid": "US:en"}
+    q = urllib.parse.urlencode({"q": f"{words} before:{before:%Y-%m-%d}", **place})
+    req = urllib.request.Request("https://news.google.com/rss/search?" + q, headers={"User-Agent": UA})
+    with _open(req, timeout=25) as r:
+        raw = r.read(MAX_BYTES)
+    if b"<!DOCTYPE" in raw.upper() or b"<!ENTITY" in raw.upper():
+        raise ValueError("DTD가 있는 XML은 읽지 않음")
+    found = []
+    for i in ET.fromstring(raw).iter("item"):
+        when = parse_time(i.findtext("pubDate"))
+        if when and when.date() <= before.date():
+            found.append(clean(i.findtext("title"), 200))
+    return found[:20]
+
+
 def group(feed):
     return feed.get("name") or "+".join(feed["google"].values())
 

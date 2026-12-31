@@ -32,11 +32,13 @@ def newest_flash_models():
     return sorted(ok, key=lambda n: ("lite" in n, version(n)), reverse=True)
 
 
-def generate(system, user, schema, log=print, careful=False):
+def generate(system, user, schema, log=print, careful=False, think=False):
     body = {"systemInstruction": {"parts": [{"text": system}]},
             "contents": [{"role": "user", "parts": [{"text": user}]}],
             "generationConfig": {"temperature": 0.1, "maxOutputTokens": 32768,
                                  "responseMimeType": "application/json", "responseSchema": schema}}
+    if think:      # 사실을 확인할 때는 더 오래 생각하게 한다
+        body["generationConfig"]["thinkingConfig"] = {"thinkingLevel": "high"}
     queue, tried, listed = list(dict.fromkeys(([m for m in CAREFUL if m not in _spent] if careful else []) + MODELS)), set(), False
     began = time.monotonic()
     while queue or not listed:
@@ -64,6 +66,8 @@ def generate(system, user, schema, log=print, careful=False):
                     raise Unavailable("API 키가 거절됨. GEMINI_API_KEY를 확인하세요.")
                 if e.code == 404:
                     break
+                if e.code == 400 and body["generationConfig"].pop("thinkingConfig", None):
+                    continue
             except (urllib.error.URLError, OSError, ValueError, KeyError, IndexError) as e:
                 log(f"{model}: {type(e).__name__} {str(e)[:100]}")
             if careful and model in CAREFUL:      # 붐비거나 무료 횟수가 끝났다. 기다리지 않고 이번 실행에서는 다른 모델을 쓴다

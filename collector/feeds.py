@@ -31,6 +31,10 @@ def clean(text, limit):
     return re.sub(r"\s+", " ", text).strip()[:limit]
 
 
+# 기사 앞머리의 '(베이징=연합뉴스) 홍길동 특파원 ='은 내용이 아니다. 기자 이름도 모으지 않는다.
+BYLINE = re.compile(r"[\[(][^\[\]()]{1,20}=[^\[\]()]{1,20}[\])]\s*|(?:[가-힣]{2,4}\s?[·,]?\s?){1,3}(?:[가-힣]{1,5}\s?)?(?:기자|특파원|통신원)\s*=\s*|^\s*【[^】]{1,30}】\s*")
+
+
 def parse_time(raw):
     raw = (raw or "").strip()
     if not raw:
@@ -114,7 +118,7 @@ def parse_feed(raw, outlet, google=None):
         if not (len(title) >= 8 and url and when) or NOT_NEWS.search(title):
             continue
         # 구글 뉴스의 설명은 제목 반복이라 쓰지 않는다.
-        desc = "" if google else clean(f.get("description") or f.get("summary"), 350)
+        desc = "" if google else BYLINE.sub("", clean(f.get("description") or f.get("summary"), 400)).strip()[:350]
         items.append({"id": article_id(outlet, title), "outlet": outlet,
                       "title": title, "desc": desc, "url": url, "time": when})
     return items

@@ -11,6 +11,7 @@ DATA, STATE = STORE / "data", STORE / "state"
 BATCH = 60        # 한 번에 많이 주면 AI가 기사 번호를 헷갈린다
 MAX_CALLS = 24     # 한 번에 부르는 AI 횟수 상한. 하루 무료 한도를 지키기 위한 값
 CHECK_BATCH = 24  # 한 번에 검수할 사건 수
+PROVE_BATCH = 14  # 한 번에 근거를 확인할 사건 수
 CHECK_WAIT = 6   # 새로 쓰인 사건이 이만큼 쌓이면 검수한다. 마감할 때는 남은 것을 모두 검수한다
 REWORD_BATCH, REWORD_WAIT = 15, 4     # 기사와 비슷한 문장을 한 번에 몇 건씩, 몇 건부터 고칠지
 TRENDS = 10       # 한 번에 옛 소식인지 확인할 사건 수
@@ -142,6 +143,27 @@ def update_day(day, articles, now, config, generate, budget, health, closing=Fal
                     print(f"  아직 싣지 않음: {s['title']}")
             print(f"{day}: {len(batch)}건 검수, 기사 {len(out)}건 떼어 냄, 사건 {len(gone)}건 합침")
 
+    def prove():
+        """새로 쓴 문장마다 기사에 근거가 있는지 확인받는다. 근거가 없는 문장은 빼거나 고치고, 제목을 믿을 수 없는 새 사건은 싣지 않는다."""
+        nonlocal budget
+        for s in state["stories"]:
+            if not s.get("held") and "proved" not in s:       # 이 방법을 쓰기 전에 실은 사건
+                s["proved"], s["headline"] = digest.sentences(s), s["title"]
+        while budget > 0 and time.monotonic() - STARTED < MAX_SECONDS:
+            batch = [s for s in digest.publishable(state["stories"], held=True) if digest.unproved(s) and (s.get("sorted") or not s.get("held"))][:PROVE_BATCH]
+            if not batch:
+                return
+            budget -= 1
+            try:
+                answer = generate(digest.PROVE_SYSTEM, digest.prove_prompt(batch, descs), digest.PROVE_SCHEMA, think=True)
+            except gemini.Unavailable as e:
+                print(f"::warning::근거를 확인하지 못했습니다. 다음 실행 때 다시 합니다. ({e})")
+                return
+            log = digest.prove(batch, answer, descs)
+            print(f"{day}: {len(batch)}건의 근거 확인, 문장 {len(log)}개를 고치거나 뺌, 아직 싣지 않은 사건 {sum(bool(s.get('held')) for s in batch)}건")
+            for x in log:
+                print(f"  근거 없음: {x}")
+
     if ok and not todo:
         check(0 if closing else CHECK_WAIT)
     for turn in range(RECHECKS if ok and not todo else 0):
@@ -167,11 +189,12 @@ def update_day(day, articles, now, config, generate, budget, health, closing=Fal
         print(f"{day}: 기사와 비슷한 {len(batch)}건 가운데 {len(changed)}건을 새로 씀")
         for a, b in changed:
             print(f"  새로 씀: {a} => {b}")
-    check_trends(day, state["stories"], find)
     for s in state["stories"]:
         if digest.title_only(s):
             s["summary"] = ""
-    checked = not closing or not digest.check_batch(digest.publishable(state["stories"], held=True), 1, all_=True)
+    prove()
+    check_trends(day, state["stories"], find)
+    checked = not closing or not digest.check_batch(digest.publishable(state["stories"], held=True), 1, all_=True) and not any(digest.unproved(s) for s in digest.publishable(state["stories"], held=True))
     if closing and force and not (ok and checked):       # AI가 하루 종일 멈췄을 때만 검수하지 못한 사건을 그대로 싣는다
         for s in state["stories"]:
             if not s.get("tries"):

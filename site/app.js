@@ -287,6 +287,8 @@ function notice() {
   if (age >= 0 && age < DAY_MS) return;
   $("notice").showModal();
 }
+$("ask").addEventListener("click", () => $("contact").showModal());
+$("contact-close").addEventListener("click", () => $("contact").close());
 $("notice-close").addEventListener("click", () => $("notice").close());
 $("notice").addEventListener("close", () => {
   closedAt = Date.now();
@@ -319,7 +321,7 @@ $("pick").addEventListener("change", (e) => {
   if (DAY.test(d) && d <= today()) show(d); else e.target.value = current;
 });
 addEventListener("keydown", (e) => {
-  if (e.target.id === "pick" || $("notice").open) return;
+  if (e.target.id === "pick" || document.querySelector("dialog[open]")) return;
   if (e.altKey || e.ctrlKey || e.metaKey) return;
   if (e.key === "ArrowLeft") $("prev").click();
   if (e.key === "ArrowRight") $("next").click();

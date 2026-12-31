@@ -69,7 +69,7 @@ function reactions(s) {
 function points(rows, name) {
   return el("ul", { className: name }, ...rows.map((row) => {
     const li = el("li");
-    row.split("→").forEach((part, i) => {
+    String(row).split("→").forEach((part, i) => {
       if (i) li.append(" ", el("span", { className: "to", ariaHidden: "true", textContent: "→" }), el("span", { className: "sr", textContent: "다음" }), " ");
       li.append(part.trim());
     });
@@ -78,6 +78,7 @@ function points(rows, name) {
 }
 
 function story(s, broadcasters) {
+  const note = Array.isArray(s.note?.core) && s.note.topic ? s.note : null;
   const list = el("ul");
   const names = [...new Set(s.sources.map((x) => x.outlet))];
   for (const name of names) {      // 언론사마다 한 줄. 기사가 여럿이면 올라온 시각마다 원문으로 잇는다
@@ -85,12 +86,12 @@ function story(s, broadcasters) {
     list.append(el("li", {}, el("b", { textContent: name }), ...mine.flatMap((x, i) => [i ? ", " : "", link(x.url, `${x.time ? clock(x.time) + " " : ""}원문`)])));
   }
   const node = el("article", {},
-    el("h3", {}, el("span", { className: "cat", textContent: `[${s.category}]` }), " " + (s.note?.topic ?? s.title)));
-  if (s.note) node.append(points(s.note.core, "core"));
+    el("h3", {}, el("span", { className: "cat", textContent: `[${s.category}]` }), " " + (note?.topic ?? s.title)));
+  if (note) node.append(points(note.core, "core"));
   if (s.bill_stage) node.append(el("span", { className: "stage", textContent: s.bill_stage }));
   if (names.length === 1) node.append(el("span", { className: "one", textContent: "한 곳만 보도" }));
   node.append(omr(broadcasters, s.sources));
-  const more = s.note ? (s.note.more ? [points(s.note.more, "more")] : []) : (s.summary || "").split(/(?<=다\.)\s+/).filter(Boolean).map((x) => el("p", { textContent: x }));
+  const more = note ? (note.more?.length ? [points([].concat(note.more), "more")] : []) : (s.summary || "").split(/(?<=다\.)\s+/).filter(Boolean).map((x) => el("p", { textContent: x }));
   if (more.length) node.append(el("details", {}, el("summary", { textContent: "설명 더보기" }), ...more));
   node.append(
     el("details", {}, el("summary", { textContent: `출처 더보기 (${names.slice(0, 3).join(", ")}${names.length > 3 ? ` 외 ${names.length - 3}곳` : ""})` }), list));

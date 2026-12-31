@@ -144,6 +144,20 @@ def strange(text, sources, descs):
     return [w for w in dict.fromkeys(_ORG.findall(text)) if w not in ground]
 
 
+_COUNT = re.compile(r"(?<![\d.,])(\d{1,3})\s?(동|건|명|개월|개|곳|채|세(?!대)|살|층|척|마리|회|번|위|시간|시|분|일|월|년|주|조|억|만|호|%|배|원|달러)")
+_ALSO = {"개": "곳", "곳": "개", "명": "인", "세": "살", "살": "세", "회": "번", "번": "회", "위": "등", "%": "퍼"}
+
+
+def mismatched(text, ground):
+    """숫자는 기사에 있는데 붙은 단위가 기사와 다른 것. '10건 중 7건'을 '7동'으로 쓰는 일이 있다."""
+    out = []
+    for n, unit in _COUNT.findall(text):
+        said = re.findall(rf"(?<![\d.,]){n}\s?([가-힣%A-Za-z]+)", ground)
+        if said and not any(x.startswith((unit, _ALSO.get(unit, unit))) for x in said):
+            out.append(n + unit)
+    return out
+
+
 def suspect(s, rel=None, descs={}):
     """글과 기사가 어긋난 낌새를 찾아 검수하는 AI에 알린다."""
     src, hints = [x["title"] for x in s["sources"]], []
@@ -162,6 +176,8 @@ def suspect(s, rel=None, descs={}):
     odd = strange(f"{s['title']} {s['summary']}", s["sources"], descs) if fresh(s) else []
     if odd:
         hints.append(f"받은 기사에 없는 기관 이름이 있다: {', '.join(odd)}")
+    if s.get("doubt"):
+        hints.append(f"title에서 기사로 확인되지 않은 곳이 있다: {s['doubt']}. fits를 false로 하고 기사에 있는 말로 새로 쓴다.")
     return "".join(f"주의: {h}\n" for h in hints)
 
 
@@ -275,7 +291,7 @@ def fix(stories, answer, every=None, descs={}):
         if fresh(s):
             place(s, r.get("region"), r.get("category"))
             if fixed:
-                for k in ("recheck", "tries"):
+                for k in ("recheck", "tries", "doubt"):
                     s.pop(k, None)
                 s["sorted"] = True       # 묶음은 맞다. 이제 문장마다 근거를 확인받으면 싣는다
             else:
@@ -328,6 +344,8 @@ def sentences(s):
 
 def unproved(s):
     """아직 기사와 대어 보지 않은 문장이 있는 사건."""
+    if s.get("recheck"):       # 다시 검수해 새 제목을 받은 뒤에 확인한다
+        return False
     return s.get("held") and s.get("tries", 0) < HELD_TRIES or not s.get("held") and "proved" in s and any(x not in s["proved"] for x in sentences(s))
 
 
@@ -376,7 +394,7 @@ def prove(stories, answer, descs):
             quote = re.sub(r"\W", "", str(r.get("quote") or ""))
             extra, why = str(r.get("extra") or ""), r.get("why")
             miss, share = unknown(one, ground)
-            fair = lambda x, most: numbers(x) <= allowed and not strange(x, s["sources"], {**descs, s["sources"][0]["url"]: ground}) and unknown(x, ground)[1] <= most
+            fair = lambda x, most: numbers(x) <= allowed and not mismatched(x, ground) and not strange(x, s["sources"], {**descs, s["sources"][0]["url"]: ground}) and unknown(x, ground)[1] <= most
             if why == "지어냄" and (share < 0.25 or not any(w in extra for w in miss)):       # AI가 지어냈다고 한 말이 기사에 있다. 말만 바꿔 쓴 것까지 틀렸다고 하는 일이 잦다
                 why = "맞음"
             if why == "맞음" and fair(one, (0.75 if i == 1 else 0.6) if len(quote) >= 6 and quote in flat else 0.5 if i == 1 else 0.35):
@@ -396,14 +414,18 @@ def prove(stories, answer, descs):
         s.pop("skips", None)
         if not title and not s.get("held"):       # 이미 실린 사건이면 확인된 예전 제목으로 되돌린다
             title = next((x for x in s.get("proved", []) if x == s.get("headline")), "")
-        if not title:
-            s["tries"] = s.get("tries", 0) + 1       # 제목을 믿을 수 없는 새 사건은 싣지 않는다
-            if not s.get("held"):
-                s["proved"] = sentences(s)
+        if not title:       # 제목을 믿을 수 없다. 검수로 돌려보내 새로 쓰게 하고, 그래도 확인되지 않으면 싣지 않는다
+            s["doubts"], s["proved"] = s.get("doubts", 0) + 1, [x for x in good[1:] if x]
+            if s["doubts"] < HELD_TRIES:
+                s["recheck"], s["doubt"] = True, ", ".join((strange(s["title"], s["sources"], descs) + mismatched(s["title"], ground) + unknown(s["title"], ground)[0])[:5]) or s["title"]
+                s.pop("sorted", None)
+            else:
+                s.update(held=True, sorted=True, tries=HELD_TRIES)
+                s.pop("recheck", None)
             continue
         s["title"], s["summary"], s["headline"] = title, summary, title
         s["proved"] = sentences(s)
-        for k in ("held", "tries"):
+        for k in ("held", "tries", "doubts"):
             s.pop(k, None)
     return log
 

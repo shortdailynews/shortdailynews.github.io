@@ -197,6 +197,9 @@ def update_day(day, articles, now, config, generate, budget, health, closing=Fal
         if digest.title_only(s):
             s["summary"] = ""
     prove()
+    if any(s.get("recheck") for s in state["stories"]):       # 제목의 근거를 찾지 못한 사건은 새로 쓰게 한 뒤 다시 확인한다
+        check(0)
+        prove()
     check_trends(day, state["stories"], find)
     checked = not closing or not digest.check_batch(digest.publishable(state["stories"], held=True), 1, all_=True) and not any(digest.unproved(s) for s in digest.publishable(state["stories"], held=True))
     if closing and force and not (ok and checked):       # AI가 하루 종일 멈췄을 때만 검수하지 못한 사건을 그대로 싣는다

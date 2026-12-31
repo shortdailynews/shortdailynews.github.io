@@ -248,6 +248,18 @@ class Proof(unittest.TestCase):
         s = self.ready(); digest.prove(s, proven(digest.prove_prompt(s, {})), {}); old = s[0]["title"]
         s[0]["title"] = "연총이 해체를 선언했다."; self.assertTrue(digest.unproved(s[0]))
         digest.prove(s, proven(digest.prove_prompt(s, {}), S1={"why": "지어냄", "extra": "해체를 선언"}), {}); self.assertEqual(s[0]["title"], old); self.assertFalse(digest.unproved(s[0]))
+    def test_published_title_without_proof_is_rewritten_or_hidden(self):
+        for good in (True, False):
+            s = self.ready(); digest.prove(s, proven(digest.prove_prompt(s, {})), {})
+            s[0].update(title="연구총림이 연구 중단이 없어야 한다고 밝혔다.", proved=[], headline="")
+            digest.prove(s, proven(digest.prove_prompt(s, {})), {}); self.assertEqual((s[0]["recheck"], digest.unproved(s[0])), (True, False))
+            self.assertIn("확인되지 않은 곳이 있다: 연구총림", digest.check_prompt("d", s)); self.assertTrue(digest.check_batch(s, 5))
+            digest.fix(s, passed("[E1]", **({"fits": False, "title": "연총이 공공기관 이전에 연구 중단을 우려했다."} if good else {}))); self.assertTrue(digest.unproved(s[0]))
+            digest.prove(s, proven(digest.prove_prompt(s, {})), {})
+            self.assertEqual([x["title"] for x in digest.publishable(s)], ["연총이 공공기관 이전에 연구 중단을 우려했다."] if good else []); self.assertFalse(digest.unproved(s[0])); self.assertFalse(digest.grown(s[0]))
+    def test_number_with_wrong_unit(self):
+        g = "11월 서울 임대차 10건 중 7건 월세 . 6곳에 기부 . 101살의 용사"
+        self.assertEqual(digest.mismatched("월세가 7동 중 10건 중 7건이다. 6개 기관과 101세 용사", g), ["7동"])
     def test_garbage_proof(self):
         for bad in (None, 3, {}, {"checks": 1}, {"checks": [None, {"id": 1}, {"id": "E1", "s": "1"}, {"id": "E9", "s": 1}, {"id": "E1", "s": 1, "why": "맞음", "quote": None, "fixed": 3}]}):
             s = self.ready()

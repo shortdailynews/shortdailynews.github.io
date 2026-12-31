@@ -387,6 +387,9 @@ class Hostile(unittest.TestCase):
         run.check_trends("2026-12-31", [c], boom, 0, lambda *_: None)
         self.assertEqual([bool(digest.publishable([x])) for x in (a, b, c)], [False, True, False])
         self.assertTrue(digest.title_only(a))
+        many = {**mk(), "category": "연예", "title": "베스티의 곡이 역주행했다.", "sources": mk()["sources"] + [{"outlet": "뉴시스", "title": "x", "url": "https://n"}]}
+        run.check_trends("2026-12-31", [many], boom, 0, lambda *_: None)
+        self.assertEqual((many["category"], many["fresh"]), ("유행", True))
     def test_trends(self):
         import os, reactions
         from datetime import datetime, timedelta

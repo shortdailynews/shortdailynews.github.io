@@ -541,7 +541,7 @@ LAW = re.compile(r"법안|개정안|제정안|특별법|일몰법|본회의|필�
 
 
 # 다른 기사와 제목이 비슷하지 않아도 버려졌으면 한 번 더 묻는 분야
-KEY = re.compile(LAW.pattern + r"|\b밈|\bAI|AI[가-힣 ]|인공지능|반도체|엔비디아|챗GPT|제미나이|클로드|올트먼|머스크|데이터센터|유행|챌린지|역주행|품절대란|신조어|부동산|아파트값|집값|전세|재건축|종부세|기준금리|금리 인[상하]|수출통제|관세")
+KEY = re.compile(LAW.pattern + r"|\b밈|(?i:\bmemes?\b|tiktok|\bviral)|\bAI|AI[가-힣 ]|인공지능|반도체|엔비디아|챗GPT|제미나이|클로드|올트먼|머스크|데이터센터|유행|챌린지|역주행|품절대란|신조어|부동산|아파트값|집값|전세|재건축|종부세|기준금리|금리 인[상하]|수출통제|관세")
 # 요약에 이 말이 있고 경제나 투자 이야기면 AI 칸에 싣는다
 AI_NAMES = re.compile(r"반도체|엔비디아|오픈AI|앤[트스]로픽|챗GPT|제미나이|AI\s?데이터센터")
 
@@ -562,6 +562,9 @@ def overlooked(loose, min_outlets=2, similar=0.3):
     found = [a for g in big for a, _ in g]
     ids = {a["id"] for a in found}
     return [a for a in loose if KEY.search(a["title"]) and a["id"] not in ids] + found
+
+
+TREND = re.compile(r"역주행|챌린지|(?<![가-힣])밈|유행어|신조어|품절 ?대란")      # 연예나 문화로 묶였어도 유행에 모을 말
 
 
 def title_only(s):

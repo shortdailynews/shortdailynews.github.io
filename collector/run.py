@@ -49,9 +49,13 @@ STARTED = time.monotonic()
 
 def check_trends(day, stories, find, pause=2, log=print):
     """유행 소식이 옛 기사를 다시 올린 것인지 확인한다. 확인하기 전에는 싣지 않는다."""
+    for s in stories:
+        if s["category"] in ("연예", "문화") and digest.TREND.search(s["title"]):
+            s["category"] = "유행"
     todo = [s for s in stories if s["category"] == "유행" and not s.get("fresh")]
-    for s in todo:
-        s["fresh"] = False
+    for s in todo:      # 여러 언론사가 함께 다뤘으면 오늘 소식이다
+        s["fresh"] = len({x["outlet"] for x in s["sources"]}) > 1
+    todo = [s for s in todo if not s["fresh"]]
     for s in todo[:TRENDS]:
         try:
             s["old"] = any(digest.repeated(x["title"], find(x["title"], day)) for x in s["sources"][:2])

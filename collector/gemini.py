@@ -72,3 +72,12 @@ def generate(system, user, schema, log=print, careful=False):
             if attempt == 0:
                 time.sleep(20)
     raise Unavailable("쓸 수 있는 모델이 없음")
+
+
+def see(system, parts, schema):
+    """영상이나 짧은 글을 한 번만 묻는다. 덤으로 하는 일이라 기다리거나 다른 모델의 무료 횟수를 쓰지 않는다."""
+    res = _request(f"models/{MODELS[0]}:generateContent", {
+        "systemInstruction": {"parts": [{"text": system}]}, "contents": [{"role": "user", "parts": parts}],
+        "generationConfig": {"temperature": 0, "maxOutputTokens": 8192, "mediaResolution": "MEDIA_RESOLUTION_LOW",
+                             "responseMimeType": "application/json", "responseSchema": schema}})
+    return json.loads("".join(p.get("text", "") for p in res["candidates"][0]["content"]["parts"] if not p.get("thought")))

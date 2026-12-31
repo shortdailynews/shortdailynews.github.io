@@ -50,14 +50,14 @@ function reactions(s) {
   const q = encodeURIComponent(s.reaction_query);
   const list = el("ul");
   for (const v of s.videos ?? []) {
-    if (/^[\w-]{11}$/.test(v.id)) list.append(el("li", {}, link("https://www.youtube.com/watch?v=" + v.id, v.title), ` ${v.channel}`));
+    if (/^[\w-]{11}$/.test(v.id)) list.append(el("li", {}, link("https://www.youtube.com/watch?v=" + v.id, v.note || v.title), ` ${v.channel}`));
   }
   list.append(
     el("li", {}, link("https://www.tiktok.com/search?q=" + q, "틱톡에서 찾기")),
     el("li", {}, link("https://www.instagram.com/explore/search/keyword/?q=" + q, "인스타그램에서 찾기")),
     el("li", {}, link("https://www.youtube.com/results?search_query=" + q, "유튜브에서 찾기")));
   return el("details", {}, el("summary", { textContent: "현지 반응 영상" }),
-    el("p", { className: "note", textContent: "개인이 올린 영상이라 사실인지 확인되지 않았습니다." }), list);
+    el("p", { className: "note", textContent: "AI가 영상을 보고 골랐습니다. 영상 속 말이 사실인지는 확인되지 않았습니다." }), list);
 }
 
 function story(s, broadcasters) {

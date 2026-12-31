@@ -303,5 +303,35 @@ class Hostile(unittest.TestCase):
         finally: feeds.fetch = keep
         self.assertEqual(len(calls), 1)
 
+    def test_only_watched_local_videos_are_shown(self):
+        import os, reactions
+        from datetime import datetime, timedelta, timezone
+        now = datetime(2026, 12, 31, tzinfo=timezone.utc)
+        found = [{"id": f"abcdefghij{n}", "title": f"t{n}", "channel": "CNN" if n == 0 else "c", "desc": ""} for n in range(4)]
+        calls = []
+        def see(system, parts, schema):
+            if system is reactions.PICK: return {"pick": [0, 1, 2, 3, 3, 99, "x"]}
+            vids = [p["fileData"]["fileUri"][-1] for p in parts if "fileData" in p]
+            calls.append(vids)
+            if "3" in vids: raise feeds.urllib.error.HTTPError("u", 403, "", {}, None)
+            return {"videos": [{"n": 0, "seen": "", "related": True, "local": vids[0] != "2", "note": "주민이 말함"}, {"n": 7}, "x"]}
+        keep = os.environ.get("YOUTUBE_API_KEY"); os.environ["YOUTUBE_API_KEY"] = "k"
+        try:
+            old = {"title": "a", "reaction_query": "q", "videos": [{"id": "old"}]}
+            reactions.attach([old], now, lambda q: found, see)
+            self.assertEqual([v["id"][-1] for v in old["videos"]], ["1", "0"])     # 개인이 먼저, 언론사는 뒤
+            self.assertEqual(len(calls), 5)
+            none = {"title": "a", "reaction_query": "q"}
+            for hours, looks in ((0, 1), (1, 1), (6, 2), (20, 2)):
+                reactions.attach([none], now + timedelta(hours=hours), lambda q: [], see)
+                self.assertEqual((none["looks"], none["videos"]), (looks, []))
+            bad = {"title": "a", "reaction_query": "q", "videos": [{"id": "old"}]}
+            def boom(q): raise OSError
+            reactions.attach([bad], now, boom, see)
+            self.assertNotIn("videos", bad); self.assertNotIn("watched", bad)
+        finally:
+            if keep is None: del os.environ["YOUTUBE_API_KEY"]
+            else: os.environ["YOUTUBE_API_KEY"] = keep
+
 if __name__ == "__main__":
     unittest.main()

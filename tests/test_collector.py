@@ -106,8 +106,33 @@ class Check(unittest.TestCase):
             {"outlet": o, "title": x, "url": f"https://ex.com/{i}", "time": f"2026-12-30T1{i}:00+09:00"} for i, (o, x) in enumerate(zip("가나다", t))]}
     def test_other_event_is_split_and_title_fixed(self):
         s = self.fire()
-        out = digest.fix([s], {"fixes": [{"id": "E1", "wrong": [2], "title": "대전 중고가전 매장에서 불이 나 요양병원 환자 180명이 대피했다.", "summary": ""}]})
+        out, _ = digest.fix([s], {"fixes": [{"id": "E1", "wrong": [2], "title": "대전 중고가전 매장에서 불이 나 요양병원 환자 180명이 대피했다.", "summary": ""}]})
         self.assertEqual([x["title"][:6] for x in out], ["대전 초등학"]); self.assertIn("180명", s["title"]); self.assertEqual(len(s["sources"]), 2)
+    def test_last_article_cannot_take_over_the_title(self):
+        s = {**self.fire(), "title": "대전 중고가전 매장에서 불이 나 요양병원 환자 180명이 대피했다.", "region": "국내", "category": "재난", "importance": 4}
+        a = [art(9, "라", "대전 중고가전 매장 화재 현장 찾은 시장 \"안전 점검\"")]
+        got, _ = digest.apply([s], a, {"stories": [ans([0], id="E1", title="대전시장이 중고가전 매장 화재 현장을 찾아 안전 점검을 지시했다", category="정치")]}, lambda: "x")
+        self.assertIn("180명", got[0]["title"]); self.assertEqual((got[0]["category"], len(got[0]["sources"])), ("재난", 4)); self.assertIn("시장", got[0]["draft"]["title"])
+        self.assertTrue(digest.grown(got[0])); self.assertIn("draft:", digest.check_prompt("d", got))
+    def test_stray_articles_are_dropped_even_if_ai_misses_them(self):
+        t = ["튀르키예 관광버스 빙판길 추락 23명 사망", "튀르키예 관광버스 추락 23명 사망 26명 부상", "음바페 마음 사로잡은 스페인 배우", "음바페 연인은 스페인 배우"]
+        s = {"id": "s", "title": "튀르키예에서 관광버스가 빙판길에 추락해 23명이 숨졌다.", "summary": "", "sources": [{"outlet": o, "title": x, "url": f"https://ex.com/{o}", "time": "2026-12-31T10:00+09:00"} for o, x in zip("가나다라", t)]}
+        out, _ = digest.fix([s], None)
+        self.assertEqual(len(out), 2); self.assertTrue(all("튀르키예" in x["title"] for x in s["sources"]))
+    def test_same_event_is_joined_only_when_both_fit(self):
+        def two():
+            a, b = self.fire(), self.fire()
+            for n, s in enumerate((a, b)):
+                s.update(id=f"s{n}", region="국내", importance=3, title="대전 중고가전 매장 화재로 요양병원 환자 180명이 대피했다."); s["sources"] = [{**x, "url": x["url"] + str(n)} for x in s["sources"][:2]]
+            return a, b
+        a, b = two(); _, gone = digest.fix([a, b], {"fixes": [{"id": "E2", "same": "E1", "fits": True}]})
+        self.assertEqual((gone, len(a["sources"])), ({"s1"}, 4))
+        a, b = two(); b.update(title="프로농구 경기에서 홈팀이 이겼다.")
+        self.assertEqual(digest.fix([a, b], {"fixes": [{"id": "E2", "same": "E1", "fits": True}]})[1], set())
+    def test_stale_job_title_is_corrected(self):
+        book = digest.roles(digest.count_roles({}, ["김민석 대표, 의총 발언", "김민석 대표 신년사", "민주 김민석 대표 \"원칙\"", "나경원 의원 비판", "나경원 의원 질의", "나경원 의원 \"규탄\"", "나경원 대표 후보"]))
+        self.assertEqual(digest.fix_roles("김민석 최고위원이 말했다. 김민석 최고위원은 떠났다.", book), "김민석 대표가 말했다. 김민석 대표는 떠났다.")
+        for same in ("김민석 전 최고위원", "김민석 대표가 말했다", "이재명 의원이 말했다", "나경원 의원이 말했다"): self.assertEqual(digest.fix_roles(same, book), same)
     def test_minority_number_is_flagged(self):
         s = self.fire(); s["sources"].insert(0, {**s["sources"][0], "title": "대전 화재로 환자 180명 대피"})
         self.assertIn("180", digest.suspect(s)); self.assertEqual(digest.suspect({**s, "title": "대전 매장 불로 환자 180명이 대피했다."}), "")
@@ -116,7 +141,7 @@ class Check(unittest.TestCase):
             s = self.fire(); digest.fix([s], {"fixes": [{"id": "E1", **f}]})
             self.assertEqual((s["title"], len(s["sources"])), (self.fire()["title"], 3))
         for bad in (None, [], {"fixes": [None, 3, {}, {"id": ["x"]}]}):
-            self.assertEqual(digest.fix([self.fire()], bad), [])
+            self.assertEqual(digest.fix([self.fire()], bad), ([], set()))
     def test_backfill_continues_after_block(self):
         calls, F = [], [{"google": {"a.com": o}} for o in "가나"]
         def f(x):
@@ -171,7 +196,7 @@ class Run(unittest.TestCase):
         late = [art(3, "MBC", "국회 예산안 통과", day=30, hour=23)]
         n31 = [art(4, "KBS", "국회 예산안 통과", hour=0), art(5, "SBS", "국회 예산안 통과", hour=0)]
         calls = []
-        gen = lambda s, p, c: (calls.append(p), {"stories": [ans(list(range(p.count("\n0. ") + p.count("\n1. "))))], "merges": []})[1]
+        gen = lambda s, p, c, **_: (calls.append(p), {"stories": [ans(list(range(p.count("\n0. ") + p.count("\n1. "))))], "merges": []})[1]
         run.main(datetime(2026, 12, 30, 21, tzinfo=K), lambda *_, **k: a30, gen)
         self.assertFalse(self.day(30)["closed"])
         run.main(datetime(2026, 12, 31, 0, 7, tzinfo=K), lambda *_, **k: a30 + n31, gen)
@@ -184,15 +209,27 @@ class Run(unittest.TestCase):
         self.assertEqual(len(calls), n); self.assertEqual(self.day(30), before)
     def test_ai_down_retries_later(self):
         arts = [art(1, "KBS", "국회 예산안 통과"), art(2, "SBS", "국회 예산안 통과")]
-        def down(*_): raise gemini.Unavailable("x")
+        def down(*_, **k): raise gemini.Unavailable("x")
         run.main(datetime(2026, 12, 31, 9, tzinfo=K), lambda *_, **k: arts, down); self.assertEqual(self.day(31)["stories"], [])
         run.main(datetime(2026, 12, 31, 10, tzinfo=K), lambda *_, **k: arts, lambda *_: {"stories": [ans([0, 1])], "merges": []})
         self.assertEqual(len(self.day(31)["stories"]), 1)
 
+    def test_day_is_not_closed_before_final_check(self):
+        a30 = [art(i, o, "국회 본회의서 예산안 통과", day=30) for i, o in enumerate(("KBS", "SBS", "MBC"))]
+        seen, broken = [], [True]
+        def gen(s, p, c, **k):
+            if s == digest.CHECK_SYSTEM:
+                seen.append(k["careful"])
+                if broken[0]: raise gemini.Unavailable("x")
+                return {"fixes": []}
+            return {"stories": [ans(list(range(p.count("<"))))], "merges": []}
+        go = lambda *t: run.main(datetime(2026, 12, *t, tzinfo=K), lambda *_, **k: a30, gen)
+        go(30, 21); go(31, 2); self.assertFalse(self.day(30)["closed"])
+        broken[0] = False; go(31, 3); self.assertTrue(self.day(30)["closed"]); self.assertTrue(seen[-1])
     def test_missed_story_is_asked_again(self):
         arts = [art(1, "KBS", "부산 앞바다서 여객선 침몰"), art(2, "SBS", "부산 앞바다 여객선 침몰…수색"), art(3, "MBC", "겨울 간식 붕어빵 인기 이야기")]
         notes = []
-        def gen(s, p, c):
+        def gen(s, p, c, **_):
             notes.append("다시" in p or run.AGAIN in p)
             return {"stories": [ans([0, 1], title="부산 앞바다에서 여객선이 침몰했다")] if run.AGAIN in p else [], "merges": []}
         run.main(datetime(2026, 12, 31, 9, tzinfo=K), lambda *_, **k: arts, gen)

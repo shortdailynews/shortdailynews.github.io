@@ -11,7 +11,7 @@ DATA, STATE = STORE / "data", STORE / "state"
 BATCH = 60        # 한 번에 많이 주면 AI가 기사 번호를 헷갈린다
 MAX_CALLS = 18     # 한 번에 부르는 AI 횟수 상한. 하루 무료 한도를 지키기 위한 값
 CHECK_BATCH = 12  # 한 번에 검수할 사건 수
-CHECK_WAIT = 12   # 새로 쓰인 사건이 이만큼 쌓이면 검수한다. 마감할 때는 남은 것을 모두 검수한다
+CHECK_WAIT = 6   # 새로 쓰인 사건이 이만큼 쌓이면 검수한다. 마감할 때는 남은 것을 모두 검수한다
 TRIES = 12        # 지난날을 채울 때 구글이 막으면 몇 번까지 이어서 물을지
 RECHECKS = 3      # 버려진 기사를 다시 묻는 횟수
 MAX_SECONDS = 14 * 60   # GitHub이 작업을 끊기 전에 스스로 멈추고 저장한다. 남은 기사는 다음에 읽는다
@@ -78,33 +78,42 @@ def update_day(day, articles, now, config, generate, budget, health, closing=Fal
         ask(todo[:BATCH])
         if ok:
             todo = todo[BATCH:]
+
     def check(least):
         """글과 기사가 맞는지 다시 읽힌다. 한 사건에 다른 일이 섞이거나 옛 소식이 글을 덮어쓰는 것을 잡는다."""
         nonlocal budget
         while budget > 0 and time.monotonic() - STARTED < MAX_SECONDS:
-            batch = [s for s in digest.publishable(state["stories"]) if s.get("unchecked") and len(s["sources"]) >= digest.CHECK_FROM]
-            if len(batch) < max(least, 1):
+            shown = digest.publishable(state["stories"])
+            if sum(map(digest.grown, shown)) < least:
                 return
-            batch = batch[:CHECK_BATCH]
+            batch = digest.check_batch(shown, CHECK_BATCH, all_=closing)
+            if not batch:
+                return
             budget -= 1
             try:
-                answer = generate(digest.CHECK_SYSTEM, digest.check_prompt(day, batch), digest.CHECK_SCHEMA)
+                answer = generate(digest.CHECK_SYSTEM, digest.check_prompt(day, batch, state["stories"]), digest.CHECK_SCHEMA, careful=closing)     # 더 똑똑한 모델은 무료 횟수가 적어 마감할 때만 쓴다
             except gemini.Unavailable as e:
                 print(f"::warning::검수를 못 했습니다. 다음 실행 때 다시 합니다. ({e})")
                 return
             before = {s["id"]: s["title"] for s in batch}
-            for x in digest.fix(batch, answer):
+            out, gone = digest.fix(batch, answer, state["stories"])
+            state["stories"] = [s for s in state["stories"] if s["id"] not in gone]
+            for x in out:
                 a = unpack({**x, "id": feeds.article_id(x["outlet"], x["title"])})
                 loose[a["id"]] = a
                 again.discard(a["id"])
             for s in batch:
-                del s["unchecked"]
+                s.pop("unchecked", None)
+                s.pop("draft", None)
+                s["checked"] = len(s["sources"])
+                if closing:
+                    s["final"] = len(s["sources"])
                 if s["title"] != before[s["id"]]:
                     print(f"  고침: {before[s['id']]} => {s['title']}")
-            print(f"{day}: {len(batch)}건 검수")
+            print(f"{day}: {len(batch)}건 검수, 기사 {len(out)}건 떼어 냄, 사건 {len(gone)}건 합침")
 
     if ok and not todo:
-        check(1 if closing else CHECK_WAIT)
+        check(0 if closing else CHECK_WAIT)
     for turn in range(RECHECKS if ok and not todo else 0):
         missed = [a for a in digest.overlooked(list(loose.values())) if a["id"] not in again][:BATCH]
         if ok and budget > 0 and time.monotonic() - STARTED < MAX_SECONDS and (missed or (not turn and closing and state["stories"])):     # 마감할 때는 나뉜 사건을 합치려고 꼭 한 번 더 묻는다
@@ -113,11 +122,15 @@ def update_day(day, articles, now, config, generate, budget, health, closing=Fal
             if ok:
                 again.update(a["id"] for a in missed)
     if ok and not todo and closing:
-        check(1)
-    done = ok and not todo
+        check(0)
+    checked = not closing or not digest.check_batch(digest.publishable(state["stories"]), 1, all_=True)
+    done = ok and not todo and checked
     shown = digest.publishable(state["stories"])
+    book = digest.roles(health.get("roles"))
+    for s in shown:
+        s["title"], s["summary"] = digest.fix_roles(s["title"], book), digest.fix_roles(s["summary"], book)
     reactions.attach(shown)
-    closed = closing and (done or (force and not ok))    # 다 못 읽은 것뿐이면 다음 실행에 이어서 읽고 마감한다
+    closed = closing and (done or (force and not (ok and checked)))    # 다 못 읽은 것뿐이면 다음 실행에 이어서 읽고 마감한다
     if closed:
         ids = {s["id"] for s in shown}
         print(f"{day}: {len(shown)}건을 싣고 마감. 한 곳만 보도했거나 작아서 싣지 않은 사건:")
@@ -173,6 +186,7 @@ def main(now=None, collect=feeds.collect, generate=gemini.generate):
     if not articles:
         print("::error::기사를 하나도 못 읽었습니다.")
         return 1
+    health["roles"] = digest.count_roles(health.get("roles"), (f"{a['title']} . {a['desc']}" for a in articles))
     budget = MAX_CALLS
     for day in pending:
         if day == yesterday:

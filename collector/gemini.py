@@ -7,6 +7,10 @@ BASE = "https://generativelanguage.googleapis.com/v1beta/"
 MODELS = ["gemini-3.5-flash-lite", "gemini-3.6-flash", "gemini-3.8-flash"]
 
 
+CAREFUL = ["gemini-3.8-flash", "gemini-3.6-flash"]      # 검수처럼 꼼꼼해야 하는 일에 먼저 쓴다. 무료 횟수가 적어 다 쓰면 위 모델로 넘어간다
+_spent = set()        # 이번 실행에서 무료 횟수가 끝난 모델
+
+
 class Unavailable(Exception):
     pass
 
@@ -28,12 +32,12 @@ def newest_flash_models():
     return sorted(ok, key=lambda n: ("lite" in n, version(n)), reverse=True)
 
 
-def generate(system, user, schema, log=print):
+def generate(system, user, schema, log=print, careful=False):
     body = {"systemInstruction": {"parts": [{"text": system}]},
             "contents": [{"role": "user", "parts": [{"text": user}]}],
             "generationConfig": {"temperature": 0.1, "maxOutputTokens": 32768,
                                  "responseMimeType": "application/json", "responseSchema": schema}}
-    queue, tried, listed = list(MODELS), set(), False
+    queue, tried, listed = list(dict.fromkeys(([m for m in CAREFUL if m not in _spent] if careful else []) + MODELS)), set(), False
     began = time.monotonic()
     while queue or not listed:
         if not queue:
@@ -59,6 +63,10 @@ def generate(system, user, schema, log=print):
                 if e.code in (401, 403):
                     raise Unavailable("API 키가 거절됨. GEMINI_API_KEY를 확인하세요.")
                 if e.code == 404:
+                    break
+                if careful and model in CAREFUL:      # 다른 모델이 있으니 기다리지 않는다
+                    if e.code == 429:
+                        _spent.add(model)
                     break
             except (urllib.error.URLError, OSError, ValueError, KeyError, IndexError) as e:
                 log(f"{model}: {type(e).__name__} {str(e)[:100]}")

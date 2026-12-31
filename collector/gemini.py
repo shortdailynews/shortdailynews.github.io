@@ -64,12 +64,11 @@ def generate(system, user, schema, log=print, careful=False):
                     raise Unavailable("API 키가 거절됨. GEMINI_API_KEY를 확인하세요.")
                 if e.code == 404:
                     break
-                if careful and model in CAREFUL:      # 다른 모델이 있으니 기다리지 않는다
-                    if e.code == 429:
-                        _spent.add(model)
-                    break
             except (urllib.error.URLError, OSError, ValueError, KeyError, IndexError) as e:
                 log(f"{model}: {type(e).__name__} {str(e)[:100]}")
+            if careful and model in CAREFUL:      # 붐비거나 무료 횟수가 끝났다. 기다리지 않고 이번 실행에서는 다른 모델을 쓴다
+                _spent.add(model)
+                break
             if attempt == 0:
                 time.sleep(20)
     raise Unavailable("쓸 수 있는 모델이 없음")

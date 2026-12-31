@@ -119,6 +119,11 @@ class Check(unittest.TestCase):
         s = {"id": "s", "title": "튀르키예에서 관광버스가 빙판길에 추락해 23명이 숨졌다.", "summary": "", "sources": [{"outlet": o, "title": x, "url": f"https://ex.com/{o}", "time": "2026-12-31T10:00+09:00"} for o, x in zip("가나다라", t)]}
         out, _ = digest.fix([s], None)
         self.assertEqual(len(out), 2); self.assertTrue(all("튀르키예" in x["title"] for x in s["sources"]))
+    def test_two_events_in_one_summary_are_split(self):
+        t = ["아이브 장원영 팬사인회 민폐 논란", "장원영 팬사인회 중국 인플루언서 돌발행동", "베스티 연애의 조건 음원 무단유통", "베스티 음원 무단유통에 법적대응", "베스티 해외 음원 무단 등록 법적대응"]
+        s = {"id": "s", "title": "아이브 장원영의 팬사인회에서 중국 인플루언서가 돌발행동을 했다.", "summary": "장원영 팬사인회에서 논란이 일었다. 베스티는 음원 무단유통에 법적대응을 밝혔다.", "sources": [{"outlet": o, "title": x, "url": f"https://ex.com/{o}", "time": "2026-12-31T10:00+09:00"} for o, x in zip("가나다라마", t)]}
+        out, _ = digest.fix([s], None)
+        self.assertEqual(len(out), 3); self.assertNotIn("베스티", s["summary"]); self.assertIn("장원영", s["summary"])
     def test_same_event_is_joined_only_when_both_fit(self):
         def two():
             a, b = self.fire(), self.fire()

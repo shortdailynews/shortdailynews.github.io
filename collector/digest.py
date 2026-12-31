@@ -181,6 +181,9 @@ def strays(rel, s):
     keep = [x for x in s["sources"] if rel.score(text, x["title"]) >= NEAR]
     if not keep:
         return []
+    told = [x for x in s["sources"] if rel.score(s["title"], x["title"]) >= NEAR]
+    if told and len(told) * 5 <= len(s["sources"]) * 2:      # 두 가지 일을 설명에 함께 적어 두는 일이 있어, 제목만으로도 본다
+        keep = told
     if len(keep) * 2 < len(s["sources"]):       # 제목이 기사 절반도 설명하지 못하면 두 가지 일이 섞인 것이다
         return [x for x in s["sources"] if x not in keep]
     rest = [x for x in s["sources"] if x not in keep]
@@ -224,6 +227,7 @@ def fix(stories, answer, every=None):
         if lost:
             out += lost
             s["sources"] = [x for x in s["sources"] if x not in lost]
+            s["summary"] = " ".join(t for t in re.split(r"(?<=[.!?])\s+", s["summary"]) if any(rel.score(t, x["title"]) >= NEAR for x in s["sources"]))
             s["updated"] = max(x["time"] for x in s["sources"])
     for key, r in answers.items():
         a, b = ids.get(r.get("same")) if isinstance(r.get("same"), str) else None, ids[key]

@@ -334,13 +334,13 @@ class Hostile(unittest.TestCase):
             else: os.environ["YOUTUBE_API_KEY"] = keep
 
     def test_reword_keeps_facts(self):
-        def mk(): return {"title": "중국이 남중국해 스카버러 암초의 첫 생태조사 보고서 12건을 공개했다.", "summary": "", "sources": [{"title": "중국, 남중국해 스카버러 암초 첫 생태조사 보고서 12건 공개", "url": "u"}]}
+        def mk(): return {"category": "국제", "title": "중국이 남중국해 스카버러 암초의 첫 생태조사 보고서 12건을 공개했다.", "summary": "", "sources": [{"title": "중국, 남중국해 스카버러 암초 첫 생태조사 보고서 12건 공개", "url": "u"}]}
         yes = lambda text: {"checks": [{"n": 0, "same": True}]}
         s = mk()
-        self.assertEqual(digest.too_close([s], 9), [s])
+        self.assertEqual(digest.too_close([s, {**mk(), "category": "정치"}], 9), [s])
         good = "스카버러 암초를 처음 생태조사한 보고서 12건이 중국에 의해 남중국해에서 공개됐다."
         for title in ("스카버러 암초를 처음 생태조사한 보고서 13건이 중국에 의해 남중국해에서 공개됐다.", "중국이 남중국해 스카버러 암초 생태조사 보고서 12건을 공개하지 않았다.",
-                      "일본이 새 배 12척을 만들었다.", good + " http://a.com.", 3, None):
+                      "일본이 새 배 12척을 만들었다.", good.replace("공개됐다", "전격 공개됐다"), good + " http://a.com.", 3, None):
             s = mk()
             self.assertEqual(digest.reword([s], {"stories": [{"id": "E1", "title": title, "summary": ""}]}, yes), [])
             self.assertEqual(s["title"], mk()["title"])

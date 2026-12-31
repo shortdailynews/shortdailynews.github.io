@@ -284,7 +284,8 @@ def nearest(s):
 
 def too_close(stories, size):
     """기사와 표현이 너무 비슷한 사건. 같은 글은 한 번만 고쳐 본다."""
-    due = [s for s in stories if s.get("worded") != s["title"] and (s.get("copied") or nearest(s)[0] >= CLOSE)]
+    # 정치와 법안은 말 한마디로 치우쳐 보일 수 있어 손대지 않는다
+    due = [s for s in stories if s["category"] not in ("정치", "법안") and s.get("worded") != s["title"] and (s.get("copied") or nearest(s)[0] >= CLOSE)]
     return due[:size]
 
 
@@ -292,6 +293,8 @@ def reword_prompt(stories):
     return "\n\n".join(f"[E{n}]\ntitle: {s['title']}\nsummary: {s['summary']}\navoid: {nearest(s)[1]}" for n, s in enumerate(stories, 1))
 
 
+# 원래 글에 없던 이런 말이 들어오면 느낌이나 정도가 달라진다
+_TINT = re.compile(r"불만|앙심|분노|발끈|역설|규정하|탈바꿈|덮[쳐치]|고지를|강하게|강력|거세|크게|대폭|대거|급기야|전격|결국|마침내|무려|단호|다짐|이끌어|표적|공시|착수|압박")
 _STATE = re.compile(r"혐의|의혹|않|못[하한했]|없|부인|거부|반대|부결|무죄|유죄|예정|검토|추진|계획|주장|요구|촉구|구형|선고")
 
 
@@ -311,7 +314,8 @@ def reword(stories, answer, ask):
                 and set(_NAMED.findall(new)) == set(_NAMED.findall(old))
                 and set(_STATE.findall(new)) == set(_STATE.findall(old)) and set(_STATE.findall(title)) == set(_STATE.findall(s["title"]))
                 and len(kept & _bits(new)) >= 0.6 * len(kept)
-                and (nearest({**s, "title": title})[0] < nearest(s)[0] or s.get("copied"))):
+                and set(_TINT.findall(new)) <= set(_TINT.findall(old))
+                and (nearest({**s, "title": title})[0] < CLOSE or s.get("copied"))):
             changed.append((s, title, summary))
     if changed:
         said = ask("\n\n".join(f"{n}.\nold: {s['title']} / {s['summary']}\nnew: {a} / {b}" for n, (s, a, b) in enumerate(changed)))

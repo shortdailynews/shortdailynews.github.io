@@ -39,6 +39,14 @@ const clock = (iso) => {
   return isNaN(d) ? "" : new Intl.DateTimeFormat("ko-KR", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Seoul" }).format(d);
 };
 
+// 보고 있는 날과 다른 날이면 날짜도 적는다
+const when = (iso) => {
+  const t = clock(iso);
+  if (!t || String(iso).slice(0, 10) === current) return t;
+  const [, m, d] = String(iso).split(/[-T]/);
+  return `${+m}월 ${+d}일 ${t}`;
+};
+
 // 한 건이 깨져 있어도 그 한 건만 빼고 나머지 하루는 그대로 보여 준다
 function attempt(make) {
   try { return [make()]; } catch { return []; }
@@ -96,6 +104,8 @@ function story(s, broadcasters) {
   const node = el("article", {},
     el("h3", {}, el("span", { className: "cat", textContent: `[${s.category}]` }), " " + (note?.topic ?? s.title)));
   if (note) node.append(points(note.core, "core"));
+  const at = when(s.added);
+  if (at) node.append(el("p", { className: "added", textContent: `${at}${s.before ? " 이전에" : "에"} 추가됨` }));
   if (s.bill_stage) node.append(el("span", { className: "stage", textContent: s.bill_stage }));
   if (names.length === 1) node.append(el("span", { className: "one", textContent: "한 곳만 보도" }));
   node.append(omr(broadcasters, s.sources));
@@ -105,6 +115,24 @@ function story(s, broadcasters) {
     el("details", {}, el("summary", { textContent: `출처 더보기 (${names.slice(0, 3).join(", ")}${names.length > 3 ? ` 외 ${names.length - 3}곳` : ""})` }), list));
   const r = reactions(s);
   if (r) node.append(r);
+  return node;
+}
+
+// 유행하는 챌린지와 밈. 틱톡과 인스타그램은 순위를 공개하지 않아 유튜브 짧은 영상에서 센 것이다
+function trend(name, { list, at }) {
+  const rows = list.filter((t) => /^[\w-]{11}$/.test(t.id) && t.tag && t.what).map((t) => {
+    const tag = encodeURIComponent(t.tag);
+    return el("li", {}, el("b", { textContent: `#${t.tag}` }), el("span", { className: "what", textContent: t.what }),
+      el("span", { className: "note", textContent: `이레 동안 찾은 영상 ${Number(t.count)}개, 조회수 합계 ${Number(t.views).toLocaleString("ko-KR")}회` }),
+      el("span", { className: "go" }, link("https://www.youtube.com/watch?v=" + t.id, "가장 많이 본 영상"), link("https://www.tiktok.com/tag/" + tag, "틱톡에서 보기"), link(`https://www.instagram.com/explore/tags/${tag}/`, "인스타그램에서 보기")));
+  });
+  if (!rows.length) throw new Error("비어 있음");
+  const node = el("article", {},
+    el("h3", {}, el("span", { className: "cat", textContent: "[유행]" }), ` ${name === "국내" ? "한국" : "해외"} 짧은 영상에서 많이 보는 챌린지와 밈 ${rows.length}가지`),
+    el("p", { className: "added", textContent: `${when(at)} 기준` }),
+    el("ol", { className: "trends" }, ...rows),
+    el("details", {}, el("summary", { textContent: "어떻게 골랐나요" }), el("p", { className: "note", textContent: "유튜브 짧은 영상에서 서로 다른 채널 셋 이상이 쓴 해시태그를 조회수 순으로 골랐습니다. 설명은 AI가 대표 영상과 제목을 보고 적었습니다. 틱톡과 인스타그램 링크는 같은 해시태그를 모아 보는 화면이고, 로그인을 요구하거나 영상이 없을 수 있습니다." })));
+  node.dataset.id = "trend-" + name;
   return node;
 }
 
@@ -121,7 +149,7 @@ function chart(name, list, at) {
 // 카테고리 버튼. 그날 뉴스가 있는 것만 보여 주고, 다시 누르거나 '전체'를 누르면 풀린다
 function buttons(data) {
   const has = new Set(data.stories.map((s) => s.category));
-  if (data.charts) has.add("유행");
+  if (data.charts || data.trends) has.add("유행");
   if (cat) has.add(cat);
   const names = [...CATS.filter((c) => has.has(c)), ...[...has].filter((c) => !CATS.includes(c))];
   const make = (name) => {
@@ -146,7 +174,10 @@ function choose(name) {
   scrollTo(0, 0);
 }
 
-const count = (data, name, c) => data.stories.filter((s) => s.region === name && s.category === c).length + (c === "유행" && data.charts?.[name]?.length ? 1 : 0);
+const extras = (data, name) => [
+  ...(data.trends?.[name]?.list?.length ? attempt(() => trend(name, data.trends[name])) : []),
+  ...(data.charts?.[name]?.length ? attempt(() => chart(name, data.charts[name], data.charts.at)) : [])];
+const count = (data, name, c) => data.stories.filter((s) => s.region === name && s.category === c).length + (c === "유행" ? extras(data, name).length : 0);
 
 // 누른 칸만 크게 펴고 나머지는 옆에 좁게 세워 둔다. 넓은 화면에서는 처음에 셋 다 펴고, 펼친 칸을 다시 누르면 셋으로 돌아간다.
 const opened = () => region ?? (wide.matches ? null : REGIONS[0]);
@@ -243,7 +274,7 @@ function draw(data, refresh) {
       node.dataset.cat = s.category;
       return node;
     }));
-    for (const node of data.charts?.[name]?.length ? attempt(() => chart(name, data.charts[name], data.charts.at)) : []) {
+    for (const node of extras(data, name)) {
       node.dataset.cat = "유행";
       const at = nodes.findLastIndex((n) => n.dataset.cat === "유행");
       nodes.splice(at < 0 ? nodes.length : at + 1, 0, node);
@@ -287,8 +318,6 @@ function notice() {
   if (age >= 0 && age < DAY_MS) return;
   $("notice").showModal();
 }
-$("ask").addEventListener("click", () => $("contact").showModal());
-$("contact-close").addEventListener("click", () => $("contact").close());
 $("notice-close").addEventListener("click", () => $("notice").close());
 $("notice").addEventListener("close", () => {
   closedAt = Date.now();
@@ -321,7 +350,7 @@ $("pick").addEventListener("change", (e) => {
   if (DAY.test(d) && d <= today()) show(d); else e.target.value = current;
 });
 addEventListener("keydown", (e) => {
-  if (e.target.id === "pick" || document.querySelector("dialog[open]")) return;
+  if (e.target.id === "pick" || $("notice").open) return;
   if (e.altKey || e.ctrlKey || e.metaKey) return;
   if (e.key === "ArrowLeft") $("prev").click();
   if (e.key === "ArrowRight") $("next").click();

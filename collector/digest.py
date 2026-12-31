@@ -571,6 +571,8 @@ def join(a, b):
     a["sources"] += [x for x in b["sources"] if x["url"] not in have]
     a["importance"] = max(a["importance"], b["importance"])
     a["updated"] = max(a["updated"], b["updated"])
+    if a.get("added") or b.get("added"):
+        a["added"] = min(x["added"] for x in (a, b) if x.get("added"))
     a["unchecked"] = True
 
 

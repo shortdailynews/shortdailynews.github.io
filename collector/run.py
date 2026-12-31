@@ -276,7 +276,12 @@ def update_day(day, articles, now, config, generate, budget, health, closing=Fal
     book = digest.roles(health.get("roles"))
     for s in shown:
         s["title"], s["summary"] = digest.fix_roles(s["title"], book), digest.fix_roles(s["summary"], book)
+    for s in shown:
+        s.setdefault("added", now.isoformat(timespec="minutes"))
     note_down(day, shown, generate)
+    if day == now.date().isoformat():       # 지난날에 오늘 유행을 붙이지 않는다
+        reactions.refresh_trends(health, now)
+        state["trends"] = {r: t for r, t in health.get("trends", {}).items() if t["list"] and now - datetime.fromisoformat(t["at"]) < timedelta(days=2)}
     if not todo:       # 영상을 보는 일은 AI를 많이 써서, 읽지 못한 기사가 밀려 있으면 미룬다
         reactions.attach(shown)
     if day == now.date().isoformat():       # 지난날에 오늘 순위를 붙이지 않는다
@@ -297,10 +302,10 @@ def update_day(day, articles, now, config, generate, budget, health, closing=Fal
         del state["rebuild"]
     write(DATA / f"{day}.json", {
         "date": day, "closed": closed, "updated": now.isoformat(timespec="minutes"), "broadcasters": config["broadcasters"],
-        **({"charts": state["charts"]} if state.get("charts") else {}),
+        **{k: state[k] for k in ("charts", "trends") if state.get(k)},
         # 언론사가 지은 기사 제목은 사이트에 싣지 않는다. 언론사 이름과 시각, 주소만 준다
         # 정리노트가 있으면 노트만 준다
-        "stories": [{**{k: s[k] for k in ("id", "region", "category", "bill_stage", *(("note",) if s.get("note") else ("title", "summary")), "reaction_query", "videos") if s.get(k)},
+        "stories": [{**{k: s[k] for k in ("id", "region", "category", "bill_stage", *(("note",) if s.get("note") else ("title", "summary")), "reaction_query", "videos", "added") if s.get(k)},
                      "sources": [{k: x[k] for k in ("outlet", "url", "time")} for x in s["sources"]]} for s in shown]}, compact=True)
     if closed:     # 마감한 날의 작업 기록은 비운다. 기사 목록을 오래 쌓아 두지 않는다
         state = {"seen": [], "stories": [], "loose": [], "again": [], "todo": [], "closed": True}
@@ -389,6 +394,7 @@ def main(now=None, collect=feeds.collect, generate=gemini.generate):
     today, yesterday = now.date().isoformat(), (now.date() - timedelta(days=1)).isoformat()
     config = read(Path(__file__).parent / "feeds.json", None)
     health = read(STATE / "health.json", {})
+    reactions.used = health.setdefault("searches", {})
     pending = unfinished(now.date())
     ran = health.get("ran")
     if ran and yesterday in pending and now - datetime.fromisoformat(ran) > timedelta(hours=LONG_GAP):       # 오래 쉬었으면 최근 기사만 봐서는 어제 새벽 기사가 빠진다

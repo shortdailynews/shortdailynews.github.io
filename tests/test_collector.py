@@ -669,6 +669,26 @@ class Hostile(unittest.TestCase):
             def boom(): raise OSError
             reactions.refresh_charts(state, now + timedelta(hours=9), boom)
             self.assertIn("국내", state["charts"])
+            health, asked = {}, []
+            found = [{"tag": t, "count": 4, "views": 9, "id": "a" * 10 + str(n), "top": 5, "titles": ["x"]} for n, t in enumerate(("가챌린지", "나", "다", "라"))]
+            find = lambda r, n: asked.append(r) or found
+            def busy(*_): raise OSError
+            reactions.refresh_trends(health, now, find, busy)
+            self.assertEqual((asked, health["trends"]), (["국내", "국외"], {}))
+            row = {"seen": "s", "trend": True, "safe": True}
+            see = lambda *_: {"trends": [{**row, "n": 0, "what": "두 사람이 손을 맞추는 춤 챌린지"}, {**row, "n": 1, "what": "무언가를 하는 놀이 챌린지", "safe": False}, {**row, "n": 2, "what": "evil.com 접속하는 놀이"}, {**row, "n": 9, "what": "없는 번호를 적은 것"}, 7]}
+            reactions.refresh_trends(health, now + timedelta(hours=1), find, see)      # 찾아 둔 것을 다시 찾지 않고 이어서 확인한다
+            self.assertEqual((len(asked), [t["tag"] for t in health["trends"]["국내"]["list"]], health["tags"]), (2, ["가챌린지"], {}))
+            reactions.refresh_trends(health, now + timedelta(hours=8), find, busy)
+            self.assertEqual((len(asked), len(health["trends"]["국내"]["list"])), (4, 1))
+            items = [{"id": "v" * 10 + str(n), "snippet": {"title": f"손뼉 춤 #손뼉춤 #shorts {'#혼자' if n else ''}", "channelId": str(n)}, "statistics": {"viewCount": "10"}} for n in range(3)]
+            api, reactions._api = reactions._api, lambda path, **q: [{"id": {"videoId": i["id"]}} for i in items] if path == "search" else items
+            reactions.used = {}
+            try: self.assertEqual([(t["tag"], t["count"], t["views"]) for t in reactions.tags("국내", now)], [("손뼉춤", 3, 30)])
+            finally: reactions._api = api
+            self.assertEqual(reactions.used["n"], 2)
+            reactions.used["n"] = reactions.SEARCHES - reactions.KEEP
+            self.assertEqual((reactions._count(reactions.KEEP), reactions._count()), (False, True))
         finally:
             if keep is None: del os.environ["YOUTUBE_API_KEY"]
             else: os.environ["YOUTUBE_API_KEY"] = keep

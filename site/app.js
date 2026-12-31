@@ -34,7 +34,15 @@ function korean(day) {
   return new Intl.DateTimeFormat("ko-KR", { dateStyle: "full", timeZone: "UTC" }).format(d);
 }
 
-const clock = (iso) => new Intl.DateTimeFormat("ko-KR", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Seoul" }).format(new Date(iso));
+const clock = (iso) => {
+  const d = new Date(iso ?? NaN);
+  return isNaN(d) ? "" : new Intl.DateTimeFormat("ko-KR", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Seoul" }).format(d);
+};
+
+// 한 건이 깨져 있어도 그 한 건만 빼고 나머지 하루는 그대로 보여 준다
+function attempt(make) {
+  try { return [make()]; } catch { return []; }
+}
 
 function omr(all, sources) {
   const on = new Set(sources.map((s) => s.outlet));
@@ -83,7 +91,7 @@ function story(s, broadcasters) {
   const names = [...new Set(s.sources.map((x) => x.outlet))];
   for (const name of names) {      // 언론사마다 한 줄. 기사가 여럿이면 올라온 시각마다 원문으로 잇는다
     const mine = s.sources.filter((x) => x.outlet === name).sort((a, b) => (a.time < b.time ? -1 : 1));
-    list.append(el("li", {}, el("b", { textContent: name }), ...mine.flatMap((x, i) => [i ? ", " : "", link(x.url, `${x.time ? clock(x.time) + " " : ""}원문`)])));
+    list.append(el("li", {}, el("b", { textContent: name }), ...mine.flatMap((x, i) => [i ? ", " : "", link(x.url, `${clock(x.time)} 원문`.trim())])));
   }
   const node = el("article", {},
     el("h3", {}, el("span", { className: "cat", textContent: `[${s.category}]` }), " " + (note?.topic ?? s.title)));
@@ -195,6 +203,7 @@ async function show(day, refresh = false) {
   let data;
   try {
     data = await getJSON(`data/${day}.json`);
+    if (data) data = { ...data, stories: (Array.isArray(data.stories) ? data.stories : []).filter((s) => s && typeof s === "object"), broadcasters: Array.isArray(data.broadcasters) ? data.broadcasters : [] };
   } catch {
     if (mine !== turn || refresh) return;
     $("status").textContent = "";
@@ -228,14 +237,13 @@ function draw(data, refresh) {
     const hits = cat ? count(data, name, cat) : 0;
     const button = el("button", { type: "button" }, el("span", {}, name, el("small", { textContent: cat ? `${cat} ${hits}` : list.length, title: cat ? `${cat} ${hits}건` : `뉴스 ${list.length}건` }), el("span", { className: "hint" })));
     button.addEventListener("click", () => pick(name));
-    const nodes = [...list.map((s) => {
+    const nodes = list.flatMap((s) => attempt(() => {
       const node = story(s, data.broadcasters);
       node.dataset.id = s.id;
       node.dataset.cat = s.category;
       return node;
-    })];
-    if (data.charts?.[name]?.length) {
-      const node = chart(name, data.charts[name], data.charts.at);
+    }));
+    for (const node of data.charts?.[name]?.length ? attempt(() => chart(name, data.charts[name], data.charts.at)) : []) {
       node.dataset.cat = "유행";
       const at = nodes.findLastIndex((n) => n.dataset.cat === "유행");
       nodes.splice(at < 0 ? nodes.length : at + 1, 0, node);

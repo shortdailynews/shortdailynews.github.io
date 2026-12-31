@@ -1,0 +1,90 @@
+name: 뉴스 갱신
+# 예약 실행과 저장소 주인의 수동 실행만 있다. 다른 사람의 풀 리퀘스트나 이슈로는 절대 돌지 않는다.
+on:
+  schedule:
+    # GitHub이 예약 실행을 자주 건너뛰어, 30분마다 한 번은 돌도록 두 배로 예약한다.
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: news
+  cancel-in-progress: false
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: write
+    outputs:
+      stale: ${{ steps.check.outputs.stale }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: 쌓인 뉴스 꺼내기
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          remote="https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY.git"
+          code=0
+          git ls-remote --exit-code --heads "$remote" data >/dev/null || code=$?
+          case $code in
+            0) git clone -q --depth 2 --branch data "$remote" store && git -C store remote remove origin ;;
+            2) git init -q -b data store ;;
+            *) exit 1 ;;   # 연결이 안 된 것뿐인데 빈 상태로 새로 시작하면 안 된다
+          esac
+      - name: 기사 모아 요약하기
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+        run: python3 -u collector/run.py
+      - name: 저장
+        env:
+          TOKEN: ${{ github.token }}
+        run: bash collector/save.sh "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY.git"
+      - name: 사이트 꾸리기
+        # 화면을 고치면 주소 뒤 번호가 바뀌어, 방문자가 옛 화면을 붙들고 있지 않게 한다.
+        run: |
+          cp -r store/data site/data
+          sed -i "s/?v=dev/?v=${GITHUB_SHA::10}/g" site/index.html
+          test "$(grep -c "?v=${GITHUB_SHA::10}" site/index.html)" = 3
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: site
+          retention-days: 1
+      - id: check
+        run: echo "stale=$(python3 collector/run.py --stale)" >> "$GITHUB_OUTPUT"
+  deploy:
+    needs: collect
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+  keep-alive:
+    # 저장소에 오래 변화가 없으면 GitHub이 예약 실행을 끌 수 있어, 켜 둔 상태를 계속 새로 알린다.
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/news.yml/enable"
+  alarm:
+    needs: collect
+    if: needs.collect.outputs.stale == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - run: |
+          echo "::error::AI 요약이 여섯 시간 넘게 멈췄습니다. GEMINI_API_KEY와 무료 한도를 확인하세요."
+          exit 1

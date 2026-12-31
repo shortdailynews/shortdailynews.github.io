@@ -1,0 +1,223 @@
+import json, sys, tempfile, unittest
+from datetime import datetime
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).parent.parent / "collector"))
+import digest, feeds, gemini, run
+
+K = feeds.KST
+def art(i, outlet, title, desc="", hour=9, day=31):
+    return {"id": f"a{i}", "outlet": outlet, "title": title, "desc": desc, "url": f"https://ex.com/{i}", "time": datetime(2026, 12, day, hour, tzinfo=K)}
+def ans(arts, title="국회가 예산안을 통과시켰다", summary="국회가 예산안을 통과시켰다.", **k):
+    return {"id": "", "articles": arts, "region": "국내", "category": "정치", "bill_stage": "해당 없음", "importance": 4, "title": title, "summary": summary, "reaction_query": "", **k}
+
+class Feeds(unittest.TestCase):
+    def test_urls(self):
+        for bad in ("javascript:alert(1)", "data:text/html,x", "https://u:p@x.com", 'https://x.com/"><b>', "", None, "//x.com"):
+            self.assertIsNone(feeds.safe_url(bad))
+        self.assertEqual(feeds.safe_url(" https://x.com/a?b=1 "), "https://x.com/a?b=1")
+    def test_times_are_kst(self):
+        self.assertEqual(feeds.parse_time("Wed, 30 Dec 2026 15:00:00 GMT").isoformat(), "2026-12-31T00:00:00+09:00")
+        self.assertEqual(feeds.parse_time("Wed, 30 Dec 2026 14:59:59 GMT").date().isoformat(), "2026-12-30")
+        self.assertEqual(feeds.parse_time("2026-12-31 08:00:00").hour, 8)
+        self.assertIsNone(feeds.parse_time("어제"))
+    def test_parse(self):
+        raw = """<?xml version="1.0"?><rss><channel><item><title>&lt;script&gt;x&lt;/script&gt;국회가 예산안을 통과 - KBS 뉴스</title><link>https://a.b/1</link><pubDate>Thu, 31 Dec 2026 09:00:00 +0900</pubDate><source url="https://news.kbs.co.kr">KBS</source></item>
+        <item><title>주소가 나쁜 기사입니다</title><link>javascript:1</link><pubDate>Thu, 31 Dec 2026 09:00:00 +0900</pubDate></item></channel></rss>""".encode()
+        got = feeds.parse_feed(raw, None, {"news.kbs.co.kr": "KBS"})
+        self.assertEqual(len(got), 1); self.assertNotIn("<", got[0]["title"]); self.assertNotIn("KBS", got[0]["title"])
+    def test_dtd_refused(self):
+        with self.assertRaises(ValueError):
+            feeds.parse_feed('<!DOCTYPE x [<!ENTITY a "b">]><rss/>'.encode("utf-16"), "x")
+        with self.assertRaises(ValueError):
+            feeds.parse_feed(b'<!DOCTYPE x [<!ENTITY a "b">]><rss/>', "x")
+    def test_one_bad_feed_does_not_stop(self):
+        self.assertEqual(feeds.collect([{"outlet": "x", "url": "file:///nope"}], log=lambda *_: None, pause=0), [])
+
+class Digest(unittest.TestCase):
+    def go(self, arts, *stories, old=(), merges=()):
+        ids = iter("abcdef")
+        return digest.apply(list(old), arts, {"stories": list(stories), "merges": list(merges)}, lambda: next(ids))[0]
+    def test_two_outlets_needed(self):
+        a = [art(1, "KBS", "예산안"), art(2, "KBS", "예산안 2"), art(3, "SBS", "예산안")]
+        self.assertEqual(digest.publishable(self.go(a, ans([0, 1], category="사회"))), [])
+        self.assertEqual(len(digest.publishable(self.go(a, ans([0, 2])))), 1)
+    def test_small_but_widely_covered_is_shown(self):
+        a = [art(1, "KBS", "국회 예산안 통과"), art(2, "SBS", "국회 예산안 통과"), art(3, "MBC", "국회 예산안 통과")]
+        self.assertEqual(len(digest.publishable(self.go(a, ans([0, 1, 2], importance=2)))), 1)
+        self.assertEqual(digest.publishable(self.go(a[:2], ans([0, 1], importance=2))), [])
+    def test_invented_number_removed(self):
+        a = [art(1, "KBS", "사망 12명"), art(2, "SBS", "사망 12명")]
+        s = self.go(a, ans([0, 1], summary="12명이 숨졌다. 부상자는 300명이다."))
+        self.assertEqual(s[0]["summary"], "12명이 숨졌다.")
+        self.assertEqual(self.go(a, ans([0, 1], title="99명 사망")), [])
+    def test_comma_numbers_match(self):
+        a = [art(1, "KBS", "1,200명 대피")]
+        self.assertEqual(len(self.go(a, ans([0], summary="1200명이 대피했다."))), 1)
+    def test_korean_numerals(self):
+        for x in ("6천436마리", "6,436마리", "6436마리"): self.assertEqual(digest.numbers(x), {6436})
+        self.assertEqual(digest.numbers("1만 2천 명과 만2천 명"), {12000})
+        self.assertEqual(digest.numbers("12월에만 6골, 포로 7백 명"), {12, 6, 700})
+        self.assertEqual(digest.numbers("2.7% 올라 3년 만에"), {2.7, 3})
+        self.assertEqual(digest.numbers("불만이 5건, 3억 5천만 원"), {5, 350000000})
+    def test_update_keeps_story_and_sources(self):
+        old = self.go([art(1, "KBS", "국회 예산안 통과")], ans([0]))
+        new = self.go([art(2, "SBS", "국회 예산안 통과")], ans([0], id="E1", importance=2), old=old)
+        self.assertEqual(len(new), 1); self.assertEqual(len(new[0]["sources"]), 2); self.assertEqual(new[0]["importance"], 4)
+    def test_merge_and_garbage(self):
+        src = lambda n: {"outlet": n, "title": "국회 예산안 통과", "url": "https://ex.com/" + n, "time": "x"}
+        old = [{"id": n, "region": "국내", "category": "정치", "title": "국회 예산안 통과", "summary": "", "importance": 3, "updated": "x", "sources": [src(n)]} for n in ("p", "q")]
+        s = self.go([art(1, "KBS", "국회 예산안 통과"), art(2, "SBS", "국회 예산안 통과")], ans([0], title="국회 예산안 통과"), ans([99, -1]), ans([0]), ans([1], category="해킹"), old=old, merges=[{"keep": "E1", "drop": "E2"}, {"keep": "E1", "drop": "E1"}, {"keep": None, "drop": "zz"}])
+        self.assertEqual(len(s), 1); self.assertEqual(len(s[0]["sources"]), 4)
+
+    def test_law_articles_are_always_rechecked(self):
+        got = digest.overlooked([art(1, "KBS", "야당, 이틀째 필리버스터"), art(2, "SBS", "붕어빵 가격이 올랐다")])
+        self.assertEqual([a["id"] for a in got], ["a1"])
+
+class Mixups(unittest.TestCase):
+    """실제 운영에서 AI가 저지른 실수들."""
+    ytn = [art(1, "KBS", "방미통위, YTN 최대주주 승인 취소"), art(2, "MBC", "YTN 최대주주 승인 취소에 여야 공방"), art(3, "SBS", "YTN 최대주주 자격 직권 취소")]
+    def first(self):
+        return digest.apply([], self.ytn, {"stories": [ans([0, 1, 2], title="방미통위가 YTN 최대주주 승인을 취소했다")]}, lambda: "old")[0]
+    def test_wrong_id_does_not_overwrite(self):
+        bus = [art(4, "연합뉴스", "제주 BRT 전용차로 가로변으로…섬식정류장 철거"), art(5, "KBS", "제주 섬식정류장 철거하고 가로변 차로로")]
+        s, _ = digest.apply(self.first(), bus, {"stories": [ans([0, 1], id="E1", title="제주도가 섬식정류장을 철거하고 가로변 차로로 바꾼다")]}, lambda: "new")
+        self.assertEqual([len(x["sources"]) for x in s], [3, 2]); self.assertIn("YTN", s[0]["title"])
+    def test_wrong_article_number_is_dropped(self):
+        a = [art(4, "KBS", "아시아 은행 4곳 해킹에 266억 털려"), art(5, "SBS", "캄보디아 마약왕 구속 송치")]
+        s, used = digest.apply([], a, {"stories": [ans([0, 1], title="아시아 은행 4곳이 해킹으로 266억 원을 털렸다")]}, lambda: "x")
+        self.assertEqual(used, {"a4"}); self.assertEqual(len(s[0]["sources"]), 1)
+    def test_unrelated_merge_is_refused(self):
+        a = [art(4, "KBS", "아시아 은행 4곳 해킹에 266억 털려")]
+        s, _ = digest.apply(self.first(), a, {"stories": [ans([0], title="아시아 은행 4곳이 해킹으로 266억 원을 털렸다")]}, lambda: "x")
+        self.assertEqual(len(digest.apply(s, [], {"merges": [{"keep": "E1", "drop": "E2"}]}, lambda: "y")[0]), 2)
+    def test_same_event_twice_becomes_one(self):
+        a = [art(4, "YTN", "방미통위 YTN 최대주주 승인 직권 취소")]
+        s, _ = digest.apply(self.first(), a, {"stories": [ans([0], title="방미통위가 YTN 최대주주 승인을 취소했다")]}, lambda: "x")
+        self.assertEqual(len(s), 1); self.assertEqual(len(s[0]["sources"]), 4)
+    def test_photo_and_japanese_items_skipped(self):
+        for t in ("[사진]드레스 입은 배우 경수진", "農村振興庁長「ロイヤルティー負担の大きい", "[12뉴스] 오늘의 주요뉴스"):
+            self.assertTrue(feeds.NOT_NEWS.search(t))
+
+class Rebuild(unittest.TestCase):
+    def test_old_page_stays_until_done(self):
+        with tempfile.TemporaryDirectory() as t:
+            keep = run.DATA, run.STATE, run.BATCH
+            run.DATA, run.STATE, run.BATCH = Path(t) / "data", Path(t) / "state", 1
+            try:
+                f = run.DATA / "2026-12-31.json"; run.write(f, {"stories": ["전"]})
+                run.write(run.STATE / "2026-12-31.json", {"rebuild": True, "todo": [run.pack(art(1, "KBS", "국회 예산안 통과")), run.pack(art(2, "SBS", "국회 예산안 통과"))]})
+                cfg, gen, now = {"broadcasters": []}, lambda *_: {"stories": [ans([0])]}, datetime(2026, 12, 31, 9, tzinfo=K)
+                run.update_day("2026-12-31", [], now, cfg, gen, 1, {}); self.assertEqual(json.loads(f.read_text())["stories"], ["전"])
+                run.update_day("2026-12-31", [], now, cfg, gen, 5, {}); self.assertEqual(len(json.loads(f.read_text())["stories"][0]["sources"]), 2)
+            finally: run.DATA, run.STATE, run.BATCH = keep
+
+class Limit(unittest.TestCase):
+    def st(self, i, n, **k): return {"id": str(i), "region": "국내", "category": "사회", "importance": 3, "updated": "x", "sources": [{"outlet": str(o)} for o in range(n)], **k}
+    def test_no_daily_limit(self):
+        self.assertEqual(len(digest.publishable([self.st(i, 2) for i in range(150)])), 150)
+    def test_key_fields_need_one_outlet(self):
+        got = digest.publishable([self.st(1, 1), self.st(2, 1, category="부동산"), self.st(3, 1, category="부동산", importance=2), self.st(4, 1, category="AI 발언", region="AI")])
+        self.assertEqual([s["id"] for s in got], ["2", "4"])
+    def test_ai_category_goes_to_ai(self):
+        a = [art(1, "KBS", "엔비디아 새 반도체 공개")]
+        s, _ = digest.apply([], a, {"stories": [ans([0], title="엔비디아가 새 반도체를 공개했다", region="국외", category="반도체")]}, lambda: "x")
+        self.assertEqual(s[0]["region"], "AI")
+
+class Run(unittest.TestCase):
+    def setUp(self):
+        self.t = tempfile.TemporaryDirectory(); p = Path(self.t.name)
+        self.keep = run.DATA, run.STATE
+        run.DATA, run.STATE = p / "data", p / "state"
+    def tearDown(self):
+        run.DATA, run.STATE = self.keep; self.t.cleanup()
+    def day(self, d): return json.loads((run.DATA / f"2026-12-{d}.json").read_text())
+    def test_midnight_rollover(self):
+        a30 = [art(1, "KBS", "국회 예산안 통과", day=30, hour=20), art(2, "SBS", "국회 예산안 통과", day=30, hour=20)]
+        late = [art(3, "MBC", "국회 예산안 통과", day=30, hour=23)]
+        n31 = [art(4, "KBS", "국회 예산안 통과", hour=0), art(5, "SBS", "국회 예산안 통과", hour=0)]
+        calls = []
+        gen = lambda s, p, c: (calls.append(p), {"stories": [ans(list(range(p.count("\n0. ") + p.count("\n1. "))))], "merges": []})[1]
+        run.main(datetime(2026, 12, 30, 21, tzinfo=K), lambda *_, **k: a30, gen)
+        self.assertFalse(self.day(30)["closed"])
+        run.main(datetime(2026, 12, 31, 0, 7, tzinfo=K), lambda *_, **k: a30 + n31, gen)
+        self.assertFalse(self.day(30)["closed"])
+        run.main(datetime(2026, 12, 31, 1, 7, tzinfo=K), lambda *_, **k: a30 + late + n31, gen)
+        self.assertTrue(self.day(30)["closed"]); self.assertEqual(len(self.day(31)["stories"]), 1)
+        self.assertEqual(json.loads((run.DATA / "index.json").read_text())["days"], ["2026-12-30", "2026-12-31"])
+        n = len(calls); before = self.day(30)
+        run.main(datetime(2026, 12, 31, 1, 37, tzinfo=K), lambda *_, **k: a30 + late + n31, gen)
+        self.assertEqual(len(calls), n); self.assertEqual(self.day(30), before)
+    def test_ai_down_retries_later(self):
+        arts = [art(1, "KBS", "국회 예산안 통과"), art(2, "SBS", "국회 예산안 통과")]
+        def down(*_): raise gemini.Unavailable("x")
+        run.main(datetime(2026, 12, 31, 9, tzinfo=K), lambda *_, **k: arts, down); self.assertEqual(self.day(31)["stories"], [])
+        run.main(datetime(2026, 12, 31, 10, tzinfo=K), lambda *_, **k: arts, lambda *_: {"stories": [ans([0, 1])], "merges": []})
+        self.assertEqual(len(self.day(31)["stories"]), 1)
+
+    def test_missed_story_is_asked_again(self):
+        arts = [art(1, "KBS", "부산 앞바다서 여객선 침몰"), art(2, "SBS", "부산 앞바다 여객선 침몰…수색"), art(3, "MBC", "겨울 간식 붕어빵 인기 이야기")]
+        notes = []
+        def gen(s, p, c):
+            notes.append("다시" in p or run.AGAIN in p)
+            return {"stories": [ans([0, 1], title="부산 앞바다에서 여객선이 침몰했다")] if run.AGAIN in p else [], "merges": []}
+        run.main(datetime(2026, 12, 31, 9, tzinfo=K), lambda *_, **k: arts, gen)
+        self.assertEqual(len(self.day(31)["stories"]), 1); self.assertNotIn("붕어빵", json.dumps(self.day(31), ensure_ascii=False))
+        run.main(datetime(2026, 12, 31, 10, tzinfo=K), lambda *_, **k: arts, gen)
+        self.assertEqual(len(notes), 2)
+    def test_outage_is_filled(self):
+        run.write(run.DATA / "2026-12-28.json", {}); run.write(run.STATE / "2026-12-28.json", {"closed": True})
+        asked = []
+        def collect(f, day=None, **k):
+            asked.append(day); d = int(day[-2:]) if day else 31
+            return [art(d * 10, "KBS", "국회 예산안 통과", day=d), art(d * 10 + 1, "SBS", "국회 예산안 통과", day=d)]
+        for h in (9, 10, 11):
+            run.main(datetime(2026, 12, 31, h, tzinfo=K), collect, lambda *_: {"stories": [ans([0, 1])], "merges": []})
+        self.assertEqual(asked, [None, "2026-12-29", None, None])
+        self.assertTrue(self.day(29)["closed"] and self.day(30)["closed"]); self.assertEqual(len(self.day(29)["stories"]), 1)
+
+    def test_alarm_only_when_ai_is_stuck(self):
+        t = lambda h, m=7: datetime(2026, 12, 31, h, m, tzinfo=K)
+        run.write(run.STATE / "health.json", {"ai": "2026-12-31T02:00+09:00"})
+        self.assertTrue(run.stale(t(9))); self.assertFalse(run.stale(t(9, 37))); self.assertFalse(run.stale(t(12)))
+        run.write(run.STATE / "health.json", {"ai": "2026-12-31T08:40+09:00"}); self.assertFalse(run.stale(t(9)))
+
+class Hostile(unittest.TestCase):
+    def test_viewer_board_is_not_news(self):
+        raw = "<rss><channel><item><title>[SBS 뉴스 시청자 게시판] 가짜 소식</title><link>https://a.b/1</link><pubDate>Thu, 31 Dec 2026 09:00:00 +0900</pubDate></item></channel></rss>".encode()
+        self.assertEqual(feeds.parse_feed(raw, "SBS"), [])
+    def test_planted_links_and_hidden_text(self):
+        a = [art(1, "KBS", "예산안"), art(2, "SBS", "예산안")]
+        s, _ = digest.apply([], a, {"stories": [ans([0, 1], summary="예산안이 통과됐다. 자세한 내용은 evil.com 참고. <b>끝</b>\u202e이다.")]}, lambda: "a")
+        self.assertEqual(s[0]["summary"], "예산안이 통과됐다. 끝 이다.")
+    def test_garbage_answers(self):
+        for bad in ([], "x", {"stories": [{}]}, {"stories": [ans(["0", None, 1.5, True])]}, {"merges": [{}]}):
+            digest.apply([], [art(1, "KBS", "국회 예산안 통과")], bad, lambda: "a")
+    def test_https_redirect_only(self):
+        with self.assertRaises(Exception):
+            feeds.HttpsOnly().redirect_request(None, None, 302, "", {}, "http://169.254.169.254/")
+    def test_key_never_follows_redirect(self):
+        import http.server, threading, urllib.request
+        got = []
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                got.append(self.path); self.send_response(302); self.send_header("Location", "/stolen"); self.end_headers()
+            def log_message(self, *_): pass
+        with http.server.HTTPServer(("127.0.0.1", 0), H) as srv:
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            op = urllib.request.build_opener(urllib.request.ProxyHandler({}), feeds.NoRedirect)
+            with self.assertRaises(feeds.urllib.error.HTTPError):
+                op.open(f"http://127.0.0.1:{srv.server_port}/")
+            srv.shutdown()
+        self.assertEqual(got, ["/"])
+        for f in ("gemini.py", "reactions.py"):
+            self.assertNotIn("urlopen", (Path(run.__file__).parent / f).read_text("utf-8"))
+    def test_google_stops_when_blocked(self):
+        calls, keep = [], feeds.fetch
+        def f(x): calls.append(x); raise feeds.urllib.error.HTTPError("u", 429, "", {}, None)
+        feeds.fetch = f
+        try: feeds.collect([{"google": {"a": "a"}}, {"google": {"b": "b"}}], log=lambda *_: None, pause=0)
+        finally: feeds.fetch = keep
+        self.assertEqual(len(calls), 1)
+
+if __name__ == "__main__":
+    unittest.main()

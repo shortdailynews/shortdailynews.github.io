@@ -1,0 +1,66 @@
+/* 수능 OMR 답안지에서 가져온 모양: 분홍 인쇄선, 까맣게 칠한 칸, 가운데 줄로 나뉜 두 단 */
+:root {
+  color-scheme: light dark;
+  --paper: #fff; --band: #fbe6ec; --line: #e39ab0; --print: #a8325a; --ink: #221d24; --soft: #5d5560; --pen: #1f4aa0;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --paper: #1c181e; --band: #35222b; --line: #7b4459; --print: #f0a3ba; --ink: #f1ebee; --soft: #b9aeb6; --pen: #9dbcff; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 400 1rem/1.7 "IBM Plex Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; word-break: keep-all; overflow-wrap: anywhere; }
+header { background: var(--band); border-bottom: 2px solid var(--line); position: sticky; top: 0; z-index: 1; padding: .5rem .5rem .6rem; }
+.bar { display: flex; align-items: center; justify-content: space-between; max-width: 90rem; margin: auto; }
+h1 { font-size: clamp(1.15rem, 5vw, 1.75rem); font-weight: 600; margin: 0; line-height: 1.3; text-align: center; }
+.bar button { width: 3rem; height: 3rem; border: 0; border-radius: 50%; background: none; color: var(--print); cursor: pointer; flex: none; }
+.bar button:hover:not(:disabled) { background: var(--paper); }
+.bar button:disabled { opacity: .25; cursor: default; }
+svg { width: 1.75rem; height: 1.75rem; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; display: block; margin: auto; }
+.sub { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0 1rem; font-size: .875rem; line-height: 1.6; color: var(--soft); }
+.sub input { font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: .25rem; padding: .05rem .35rem; }
+:focus-visible { outline: 3px solid var(--pen); outline-offset: 2px; }
+main { max-width: 90rem; margin: auto; }
+/* 휴대폰: 누른 칸만 넓게, 나머지는 옆에 좁은 띠로 */
+.columns { display: flex; min-height: calc(100vh - var(--top, 6rem)); }
+.region { flex: 0 0 2.75rem; min-width: 0; border-right: 1px solid var(--line); background: var(--band); }
+.region:last-child { border-right: 0; }
+.region.open { flex: 1 1 0; background: none; }
+h2 { margin: 0; font-size: inherit; line-height: inherit; }
+.region:not(.open) h2 { height: 100%; }
+.hint, .region:not(.open) .hint { display: none; }
+h2 button { display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; width: 100%; height: 100%; border: 0; padding: 0; background: none; color: var(--print); font-family: inherit; font-size: .9375rem; font-weight: 600; line-height: 1.4; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+h2 button > span { position: sticky; top: var(--top, 6rem); display: block; padding: .9rem .1rem; text-align: center; }
+h2 small { display: block; font-size: .75rem; font-weight: 400; color: var(--soft); }
+.open h2 button > span { text-align: left; font-size: 1.25rem; padding: 1.1rem 1rem .1rem; }
+.open h2 small { display: inline; font-size: .875rem; margin-left: .4rem; }
+@media (hover: hover) { .region:not(.open) button:hover { background: var(--paper); } }
+.region button:focus-visible { outline-offset: -3px; }
+.list { padding: 0 1rem; }
+article { content-visibility: auto; contain-intrinsic-size: auto 14rem; padding: 1.25rem 0 1.4rem; border-bottom: 1px solid var(--line); }
+article:last-child { border-bottom: 0; }
+h3 { font-size: 1.1875rem; font-weight: 600; line-height: 1.55; margin: 0 0 .7rem; }
+.cat { color: var(--print); margin-right: .15em; }
+.stage { display: inline-block; font-size: .8125rem; font-weight: 600; line-height: 1.5; border: 1.5px solid var(--print); color: var(--print); border-radius: .25rem; padding: 0 .4rem; margin: 0 0 .4rem; }
+.one { display: block; font-size: .8125rem; color: var(--soft); margin: -.4rem 0 .4rem; }
+article p { margin: .1rem 0 .6rem; max-width: 38em; }
+.omr { display: flex; flex-wrap: wrap; gap: .3rem; list-style: none; margin: 0 0 .5rem; padding: 0; }
+.omr li { font-size: .6875rem; line-height: 1.35rem; padding: 0 .5rem; border: 1px solid var(--line); border-radius: 1rem; color: var(--print); }
+.omr .on { background: var(--ink); border-color: var(--ink); color: var(--paper); font-weight: 600; }
+details { margin-top: .1rem; }
+summary { cursor: pointer; color: var(--pen); font-size: .9375rem; padding: .3rem 0; width: fit-content; }
+details ul { list-style: none; margin: .1rem 0 .5rem; padding: 0; font-size: .9375rem; line-height: 1.5; }
+details li { padding: .35rem 0; }
+details b { font-weight: 600; margin-right: .4em; }
+a { color: var(--pen); text-underline-offset: .2em; text-decoration-thickness: 1px; }
+.note { font-size: .875rem; color: var(--soft); margin: 0; }
+.empty { padding: 4rem 1.25rem; text-align: center; color: var(--soft); max-width: 30em; margin: auto; }
+footer { max-width: 90rem; margin: 0 auto; padding: 1rem 1.25rem 2.5rem; border-top: 2px solid var(--line); font-size: .875rem; color: var(--soft); }
+footer p { margin: 0 0 .4rem; max-width: 46em; }
+@media (min-width: 60rem) {
+  .open .hint { display: inline; float: right; position: static; padding: 0; font-size: .875rem; line-height: 1.75rem; font-weight: 400; color: var(--pen); }
+  .region { flex-basis: 4rem; }
+  .region.open { flex: 1 1 0; }
+  .open h2 button > span { padding: 1.5rem 1.5rem .1rem; }
+  .list { padding: 0 1.5rem; }
+  .region:not(.open) ~ .open .list, .open:has(~ .region:not(.open)) .list { max-width: 54rem; }
+}
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

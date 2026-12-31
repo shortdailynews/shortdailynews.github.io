@@ -1,0 +1,67 @@
+"""Gemini 무료 등급 호출. 키는 환경변수로만 받고 로그에 남기지 않는다."""
+import json, os, re, time, urllib.error, urllib.request
+
+from feeds import open_with_key
+
+BASE = "https://generativelanguage.googleapis.com/v1beta/"
+MODELS = ["gemini-3.5-flash-lite", "gemini-3.6-flash", "gemini-3.8-flash"]
+
+
+class Unavailable(Exception):
+    pass
+
+
+def _request(path, body=None):
+    req = urllib.request.Request(BASE + path, method="POST" if body else "GET",
+                                 data=json.dumps(body).encode() if body else None,
+                                 headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"], "Content-Type": "application/json"})
+    with open_with_key(req, timeout=120) as r:
+        return json.load(r)
+
+
+def newest_flash_models():
+    """미리 적어 둔 모델이 모두 종료됐을 때, 지금 쓸 수 있는 Flash 계열을 새 것부터 고른다."""
+    names = [m["name"].split("/", 1)[1] for m in _request("models?pageSize=200").get("models", [])
+             if "generateContent" in m.get("supportedGenerationMethods", [])]
+    ok = [n for n in names if re.fullmatch(r"gemini-[\d.]+-flash(-lite)?", n)]
+    version = lambda n: [int(x) for x in re.findall(r"\d+", n)]
+    return sorted(ok, key=lambda n: ("lite" in n, version(n)), reverse=True)
+
+
+def generate(system, user, schema, log=print):
+    body = {"systemInstruction": {"parts": [{"text": system}]},
+            "contents": [{"role": "user", "parts": [{"text": user}]}],
+            "generationConfig": {"temperature": 0.1, "maxOutputTokens": 32768,
+                                 "responseMimeType": "application/json", "responseSchema": schema}}
+    queue, tried, listed = list(MODELS), set(), False
+    began = time.monotonic()
+    while queue or not listed:
+        if not queue:
+            listed = True
+            try:
+                queue = [m for m in newest_flash_models() if m not in tried][:3]
+            except (urllib.error.URLError, OSError, ValueError) as e:
+                raise Unavailable(f"모델 목록을 못 읽음: {type(e).__name__}")
+            continue
+        model = queue.pop(0)
+        tried.add(model)
+        for attempt in range(2):
+            if time.monotonic() - began > 300:
+                raise Unavailable("구글 서버가 느려서 이번에는 그만둠")
+            try:
+                res = _request(f"models/{model}:generateContent", body)
+                cand = res["candidates"][0]
+                if cand.get("finishReason") not in (None, "STOP"):
+                    raise ValueError(f"finishReason {cand.get('finishReason')}")
+                return json.loads("".join(p.get("text", "") for p in cand["content"]["parts"] if not p.get("thought")))
+            except urllib.error.HTTPError as e:
+                log(f"{model}: HTTP {e.code}")
+                if e.code in (401, 403):
+                    raise Unavailable("API 키가 거절됨. GEMINI_API_KEY를 확인하세요.")
+                if e.code == 404:
+                    break
+            except (urllib.error.URLError, OSError, ValueError, KeyError, IndexError) as e:
+                log(f"{model}: {type(e).__name__} {str(e)[:100]}")
+            if attempt == 0:
+                time.sleep(20)
+    raise Unavailable("쓸 수 있는 모델이 없음")

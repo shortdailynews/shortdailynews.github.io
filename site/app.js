@@ -1,0 +1,220 @@
+// 화면에 넣는 글자는 모두 textContent로만 넣는다. innerHTML은 쓰지 않는다.
+const $ = (id) => document.getElementById(id);
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const today = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);   // 한국 날짜
+
+let days = [];
+let current = today();
+let lastToday = current;
+let shown = "";
+let region = null;                      // 크게 펼친 칸. 넓은 화면에서 비어 있으면 세 칸을 나란히 편다
+const REGIONS = ["국내", "국외", "AI"];
+const wide = matchMedia("(min-width: 60rem)");
+const places = {};                      // 칸마다 읽던 자리
+let turn = 0;
+
+function el(tag, props = {}, ...kids) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...kids);
+  return node;
+}
+
+function link(url, text) {
+  let ok = false;
+  try { ok = ["https:", "http:"].includes(new URL(url).protocol); } catch { /* 주소가 아니면 글자로만 보여 준다 */ }
+  return ok ? el("a", { href: url, target: "_blank", rel: "noopener noreferrer", textContent: text }) : document.createTextNode(text);
+}
+
+function korean(day) {
+  const d = new Date(day + "T00:00:00Z");
+  return new Intl.DateTimeFormat("ko-KR", { dateStyle: "full", timeZone: "UTC" }).format(d);
+}
+
+const clock = (iso) => new Intl.DateTimeFormat("ko-KR", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Seoul" }).format(new Date(iso));
+
+function omr(all, sources) {
+  const on = new Set(sources.map((s) => s.outlet));
+  const list = el("ul", { className: "omr" });
+  list.setAttribute("aria-label", "보도한 방송사");
+  for (const name of all) {
+    const hit = on.has(name);
+    const li = el("li", { className: hit ? "on" : "", textContent: name });
+    li.append(el("span", { className: "sr", textContent: hit ? " 보도함" : " 찾지 못함" }));
+    list.append(li);
+  }
+  return list;
+}
+
+function reactions(s) {
+  if (!s.reaction_query) return null;
+  const q = encodeURIComponent(s.reaction_query);
+  const list = el("ul");
+  for (const v of s.videos ?? []) {
+    if (/^[\w-]{11}$/.test(v.id)) list.append(el("li", {}, link("https://www.youtube.com/watch?v=" + v.id, v.title), ` ${v.channel}`));
+  }
+  list.append(
+    el("li", {}, link("https://www.tiktok.com/search?q=" + q, "틱톡에서 찾기")),
+    el("li", {}, link("https://www.instagram.com/explore/search/keyword/?q=" + q, "인스타그램에서 찾기")),
+    el("li", {}, link("https://www.youtube.com/results?search_query=" + q, "유튜브에서 찾기")));
+  return el("details", {}, el("summary", { textContent: "현지 반응 영상" }),
+    el("p", { className: "note", textContent: "개인이 올린 영상이라 사실인지 확인되지 않았습니다." }), list);
+}
+
+function story(s, broadcasters) {
+  const list = el("ul");
+  for (const x of s.sources) list.append(el("li", {}, el("b", { textContent: x.outlet }), link(x.url, x.title)));
+  const node = el("article", {},
+    el("h3", {}, el("span", { className: "cat", textContent: `[${s.category}]` }), " " + s.title));
+  if (s.bill_stage) node.append(el("span", { className: "stage", textContent: s.bill_stage }));
+  if (new Set(s.sources.map((x) => x.outlet)).size === 1) node.append(el("span", { className: "one", textContent: "한 곳만 보도" }));
+  node.append(omr(broadcasters, s.sources));
+  if (s.summary) node.append(el("details", {}, el("summary", { textContent: "설명 더보기" }), el("p", { textContent: s.summary })));
+  node.append(
+    el("details", {}, el("summary", { textContent: `출처 더보기 (${s.sources.length})` }), list));
+  const r = reactions(s);
+  if (r) node.append(r);
+  return node;
+}
+
+// 누른 칸만 크게 펴고 나머지는 옆에 좁게 세워 둔다. 넓은 화면에서는 처음에 셋 다 펴고, 펼친 칸을 다시 누르면 셋으로 돌아간다.
+const opened = () => region ?? (wide.matches ? null : REGIONS[0]);
+function layout() {
+  const one = opened();
+  for (const sec of document.querySelectorAll(".region")) {
+    const open = !one || sec.dataset.region === one;
+    sec.classList.toggle("open", open);
+    sec.querySelector(".list").hidden = !open;
+    const b = sec.querySelector("h2 button");
+    b.setAttribute("aria-expanded", open);
+    b.querySelector(".hint").textContent = one ? "세 칸으로 보기" : "크게 보기";
+  }
+}
+
+function pick(name) {
+  const one = opened();
+  const next = name === one ? (wide.matches ? null : name) : name;
+  if (next === one) return;
+  places[one] = scrollY;
+  region = next;
+  layout();
+  scrollTo(0, places[next] ?? 0);
+}
+
+async function getJSON(path) {
+  const res = await fetch(path, { cache: "no-cache" });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error("HTTP " + res.status);
+  return res.json();
+}
+
+const older = () => days.filter((d) => d < current).at(-1);
+const newer = () => [...days, today()].filter((d) => d > current).sort()[0];
+
+function arrows() {
+  $("prev").disabled = !older();
+  $("next").disabled = !newer();
+  Object.assign($("pick"), { min: days[0] ?? today(), max: today(), value: current });
+}
+
+function empty(text) {
+  $("news").className = "";
+  $("news").replaceChildren(el("p", { className: "empty", textContent: text }));
+}
+
+async function show(day, refresh = false) {
+  const mine = ++turn;
+  current = day;
+  $("date").textContent = korean(day);
+  arrows();
+  let data;
+  try {
+    data = await getJSON(`data/${day}.json`);
+  } catch {
+    if (mine !== turn || refresh) return;
+    $("status").textContent = "";
+    shown = "";
+    return empty("뉴스를 불러오지 못했습니다. 인터넷 연결을 확인하고 새로고침해 주세요.");
+  }
+  if (mine !== turn) return;
+  const key = day + (data?.updated ?? "");
+  if (refresh && key === shown) return;
+  shown = key;
+  const isToday = day === today();
+  const late = isToday && data && Date.now() - new Date(data.updated) > 3 * 3600e3;
+  $("status").textContent = !data ? "" : data.closed ? "마감된 하루" : `${clock(data.updated)}에 업데이트됨` + (late ? ", 새 소식이 늦어지고 있습니다" : "");
+  if (!data?.stories.length) {
+    return empty(isToday ? "아직 오늘 올라온 뉴스가 없습니다. 새 소식이 모이면 여기에 나타납니다. 왼쪽 화살표를 누르면 어제 뉴스를 볼 수 있습니다." : "이날은 실린 뉴스가 없습니다.");
+  }
+  const open = new Set([...document.querySelectorAll("details[open]")].map((d) => d.dataset.key));
+  const parts = [];
+  for (const name of REGIONS) {
+    const list = data.stories.filter((s) => s.region === name);
+    const button = el("button", { type: "button" }, el("span", {}, name, el("small", { textContent: list.length, title: `뉴스 ${list.length}건` }), el("span", { className: "hint" })));
+    button.addEventListener("click", () => pick(name));
+    const body = el("div", { className: "list" }, ...(list.length ? list.map((s) => {
+      const node = story(s, data.broadcasters);
+      node.dataset.id = s.id;
+      node.querySelectorAll("details").forEach((d, i) => {
+        d.dataset.key = s.id + i;
+        d.open = refresh && open.has(d.dataset.key);   // 읽던 중에 갱신돼도 펼친 출처는 그대로 둔다
+      });
+      return node;
+    }) : [el("p", { className: "empty", textContent: `이날 실린 ${name} 뉴스가 없습니다.` })]));
+    const sec = el("section", { className: "region" }, el("h2", {}, button), body);
+    sec.dataset.region = name;
+    parts.push(sec);
+  }
+  const top = document.querySelector("header").offsetHeight;
+  const seen = refresh && scrollY > 0 && [...document.querySelectorAll(".open article")].find((a) => a.getBoundingClientRect().bottom > top);
+  const at = seen && [seen.dataset.id, seen.getBoundingClientRect().top];
+  $("news").className = "columns";
+  $("news").replaceChildren(...parts);
+  layout();
+  if (at) {      // 갱신으로 위에 새 뉴스가 끼어들어도 읽던 뉴스가 제자리에 있게 한다
+    const same = [...document.querySelectorAll(".open article")].find((a) => a.dataset.id === at[0]);
+    let tries = 4;     // 화면 밖 뉴스의 높이는 그려진 뒤에야 정해져서 몇 번 나눠 맞춘다
+    const keep = () => { scrollBy(0, same.getBoundingClientRect().top - at[1]); if (--tries) requestAnimationFrame(keep); };
+    if (same) keep();
+  }
+  if (!refresh) {
+    for (const k of Object.keys(places)) delete places[k];
+    scrollTo(0, 0);
+  }
+}
+
+async function loadDays() {
+  try { days = ((await getJSON("data/index.json"))?.days ?? []).filter((d) => DAY.test(d)).sort(); } catch { /* 다음 갱신 때 다시 읽는다 */ }
+}
+
+async function refresh() {
+  if (document.hidden) return;
+  await loadDays();
+  const now = today();
+  if (now !== lastToday) {               // 자정이 지나면 새 하루 화면으로 넘어간다
+    const wasToday = current === lastToday;
+    lastToday = now;
+    if (wasToday) return show(now);
+  }
+  arrows();
+  if (current === now || current === days.at(-1)) show(current, true);
+}
+
+$("prev").addEventListener("click", () => { const d = older(); if (d) show(d); });
+$("next").addEventListener("click", () => { const d = newer(); if (d) show(d); });
+$("pick").addEventListener("change", (e) => {
+  const d = e.target.value;
+  if (DAY.test(d) && d <= today()) show(d); else e.target.value = current;
+});
+addEventListener("keydown", (e) => {
+  if (e.target.id === "pick") return;
+  if (e.altKey || e.ctrlKey || e.metaKey) return;
+  if (e.key === "ArrowLeft") $("prev").click();
+  if (e.key === "ArrowRight") $("next").click();
+});
+wide.addEventListener("change", layout);
+new ResizeObserver(() => document.documentElement.style.setProperty("--top", `${document.querySelector("header").offsetHeight}px`)).observe(document.querySelector("header"));
+document.addEventListener("visibilitychange", refresh);
+setInterval(refresh, 60_000);
+
+await loadDays();
+show(current);

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="description" content="여러 방송사 보도를 모아 하루에 일어난 일을 사실만 짧게 보여 줍니다.">
+<title>Short Daily News</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="fonts.css?v=dev">
+<link rel="stylesheet" href="style.css?v=dev">
+<script src="app.js?v=dev" type="module"></script>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <button id="prev" type="button" aria-label="전날 뉴스 보기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4 7 12l8 8"/></svg></button>
+    <h1 id="date" aria-live="polite">Short Daily News</h1>
+    <button id="next" type="button" aria-label="다음 날 뉴스 보기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 4 8 8-8 8"/></svg></button>
+  </div>
+  <div class="sub"><span id="status" role="status"></span><label>날짜 고르기 <input id="pick" type="date"></label></div>
+</header>
+<main id="news"></main>
+<footer>
+  <p>까만 칸은 그 사건을 보도한 방송사입니다. 빈칸은 모은 기사에서 찾지 못했다는 뜻이고, 보도하지 않았다고 확인한 것은 아닙니다.</p>
+  <p>서로 다른 언론사 두 곳 이상이 다룬 일을 싣습니다. 정치, 법안, 경제, 부동산, 투자, 전쟁, AI의 주요 소식은 한 곳만 보도했어도 ‘한 곳만 보도’라고 표시해 싣습니다. 요약은 AI가 쓰므로 틀릴 수 있습니다. 중요한 내용은 출처에서 확인하세요.</p>
+</footer>
+<noscript><p class="empty">이 사이트는 자바스크립트를 켜야 볼 수 있습니다.</p></noscript>
+</body>
+</html>

@@ -9,9 +9,9 @@ import digest, feeds, gemini, reactions
 STORE = Path(os.environ.get("HARU_STORE") or Path(__file__).resolve().parent.parent / "store")
 DATA, STATE = STORE / "data", STORE / "state"
 BATCH = 60        # 한 번에 많이 주면 AI가 기사 번호를 헷갈린다
-MAX_CALLS = 14     # 한 번에 부르는 AI 횟수 상한. 하루 무료 한도를 지키기 위한 값
-CHECK_BATCH = 40  # 한 번에 검수할 사건 수
-CHECK_WAIT = 20   # 새로 쓰인 사건이 이만큼 쌓이면 검수한다. 마감할 때는 남은 것을 모두 검수한다
+MAX_CALLS = 18     # 한 번에 부르는 AI 횟수 상한. 하루 무료 한도를 지키기 위한 값
+CHECK_BATCH = 12  # 한 번에 검수할 사건 수
+CHECK_WAIT = 12   # 새로 쓰인 사건이 이만큼 쌓이면 검수한다. 마감할 때는 남은 것을 모두 검수한다
 TRIES = 12        # 지난날을 채울 때 구글이 막으면 몇 번까지 이어서 물을지
 RECHECKS = 3      # 버려진 기사를 다시 묻는 횟수
 MAX_SECONDS = 14 * 60   # GitHub이 작업을 끊기 전에 스스로 멈추고 저장한다. 남은 기사는 다음에 읽는다
@@ -82,7 +82,7 @@ def update_day(day, articles, now, config, generate, budget, health, closing=Fal
         """글과 기사가 맞는지 다시 읽힌다. 한 사건에 다른 일이 섞이거나 옛 소식이 글을 덮어쓰는 것을 잡는다."""
         nonlocal budget
         while budget > 0 and time.monotonic() - STARTED < MAX_SECONDS:
-            batch = [s for s in digest.publishable(state["stories"]) if s.get("unchecked")]
+            batch = [s for s in digest.publishable(state["stories"]) if s.get("unchecked") and len(s["sources"]) >= digest.CHECK_FROM]
             if len(batch) < max(least, 1):
                 return
             batch = batch[:CHECK_BATCH]

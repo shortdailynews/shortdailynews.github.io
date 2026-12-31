@@ -108,6 +108,9 @@ class Check(unittest.TestCase):
         s = self.fire()
         out = digest.fix([s], {"fixes": [{"id": "E1", "wrong": [2], "title": "대전 중고가전 매장에서 불이 나 요양병원 환자 180명이 대피했다.", "summary": ""}]})
         self.assertEqual([x["title"][:6] for x in out], ["대전 초등학"]); self.assertIn("180명", s["title"]); self.assertEqual(len(s["sources"]), 2)
+    def test_minority_number_is_flagged(self):
+        s = self.fire(); s["sources"].insert(0, {**s["sources"][0], "title": "대전 화재로 환자 180명 대피"})
+        self.assertIn("180", digest.suspect(s)); self.assertEqual(digest.suspect({**s, "title": "대전 매장 불로 환자 180명이 대피했다."}), "")
     def test_bad_answers_change_nothing(self):
         for f in ({"wrong": [0, 1], "title": "", "summary": ""}, {"wrong": [2], "title": "불이 나 999명이 대피했다.", "summary": ""}, {"wrong": [], "title": "프로농구 경기에서 홈팀이 이겼다.", "summary": ""}, {"wrong": ["x", 99, -1], "title": 3}):
             s = self.fire(); digest.fix([s], {"fixes": [{"id": "E1", **f}]})

@@ -73,9 +73,20 @@ def _shown(s):
     return src if n <= CHECK_SOURCES else [src[i * (n - 1) // (CHECK_SOURCES - 1)] for i in range(CHECK_SOURCES)]
 
 
+def suspect(s):
+    """기사 절반 넘게 적힌 숫자는 글에 없고, 글의 숫자는 기사 몇 개에만 있으면 다른 일이 글을 덮어쓴 것일 수 있다."""
+    each = [{n for n in numbers(x["title"]) if n >= 10} for x in s["sources"]]
+    count = Counter(n for e in each for n in e)
+    main = [n for n, c in count.items() if c * 2 >= len(each) and c >= 3]
+    said = {n for n in numbers(s["title"]) if n >= 10}
+    if main and not said & set(main) and any(count[n] * 4 <= len(each) for n in said):
+        return f"주의: 기사 {len(each)}건 가운데 {max(count[n] for n in main)}건이 {', '.join(f'{n:g}' for n in main)}이라는 숫자를 적었는데 title에는 없다. title이 다른 일을 말하는지 꼭 확인한다.\n"
+    return ""
+
+
 def check_prompt(day, stories):
     return f"날짜: {day} (한국 시간)\n\n" + "\n\n".join(
-        f"[E{n}] title: {s['title']}\nsummary: {s['summary']}\n" + "\n".join(f"  {i}. {x['time'][5:16]} {x['title']}" for i, x in enumerate(_shown(s)))
+        f"[E{n}] title: {s['title']}\nsummary: {s['summary']}\n{suspect(s)}" + "\n".join(f"  {i}. {x['time'][5:16]} {x['title']}" for i, x in enumerate(_shown(s)))
         for n, s in enumerate(stories, 1))
 
 

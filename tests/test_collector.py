@@ -236,6 +236,9 @@ class Proof(unittest.TestCase):
     def test_other_words_with_same_meaning_are_kept(self):
         s = self.ready(); old = s[0]["title"]; digest.prove(s, proven(digest.prove_prompt(s, {}), S1={"why": "지어냄", "extra": "밝혔다", "fixed": "연총이 말했다."}), {})
         self.assertEqual(s[0]["title"], old)
+    def test_title_is_not_stripped_of_a_job(self):
+        s = [{"id": "a", "held": True, "sorted": True, "region": "국내", "category": "정치", "importance": 4, "updated": "x", "title": "김민석 대표가 당내 비판에 경고했다.", "summary": "", "sources": [{"outlet": "KBS", "title": "김민석, 당내 비판에 경고", "url": "https://e/1", "time": "2026-12-31T10:00+09:00"}]}]
+        digest.prove(s, proven(digest.prove_prompt(s, {}), S1={"why": "이름 틀림", "extra": "대표", "fixed": "김민석은 당내 비판에 경고했다."}), {}); self.assertEqual([x["title"] for x in digest.publishable(s)], ["김민석 대표가 당내 비판에 경고했다."])
     def test_wrong_title_without_good_fix_is_never_shown(self):
         s = self.new()
         for _ in range(digest.HELD_TRIES):

@@ -204,6 +204,8 @@ def update_day(day, articles, now, config, generate, budget, health, closing=Fal
                 again.update(a["id"] for a in missed)
     if ok and not todo:
         check(0 if closing else CHECK_WAIT)
+    for s in state["stories"]:
+        digest.settle(s)
     while ok and budget > 1 and time.monotonic() - STARTED < MAX_SECONDS:      # 기사와 너무 비슷한 문장을 새로 쓴다
         batch = digest.too_close(digest.publishable(state["stories"]), REWORD_BATCH)
         if not batch or (len(batch) < REWORD_WAIT and not closing):
@@ -215,10 +217,11 @@ def update_day(day, articles, now, config, generate, budget, health, closing=Fal
         except gemini.Unavailable as e:
             print(f"::warning::문장을 다시 쓰지 못했습니다. ({e})")
             break
-        print(f"{day}: 기사와 비슷한 {len(batch)}건 가운데 {len(changed)}건을 새로 씀")
+        print(f"{day}: 기사와 비슷하거나 표현이 센 {len(batch)}건 가운데 {len(changed)}건을 새로 씀")
         for a, b in changed:
             print(f"  새로 씀: {a} => {b}")
     for s in state["stories"]:
+        digest.settle(s)
         if digest.title_only(s):
             s["summary"] = ""
     prove()
@@ -248,6 +251,8 @@ def update_day(day, articles, now, config, generate, budget, health, closing=Fal
     check_trends(day, state["stories"], find, lists=lambda names: dates.articles(hosts),
                  extra=lambda: [(x["title"], noon, True) for x in direct] + [r for rows in dates.videos(day, health, now, closing).values() for r in rows], match=same_day)
     checked = not closing or not digest.check_batch(digest.publishable(state["stories"], held=True), 1, all_=True) and not any(digest.unproved(s) for s in digest.publishable(state["stories"], held=True))
+    for s in state["stories"]:
+        digest.settle(s)
     if closing and force and not (ok and checked):       # AI가 하루 종일 멈췄을 때만 검수하지 못한 사건을 그대로 싣는다
         for s in state["stories"]:
             if not s.get("tries"):
@@ -277,8 +282,9 @@ def update_day(day, articles, now, config, generate, budget, health, closing=Fal
     write(DATA / f"{day}.json", {
         "date": day, "closed": closed, "updated": now.isoformat(timespec="minutes"), "broadcasters": config["broadcasters"],
         **({"charts": state["charts"]} if state.get("charts") else {}),
-        "stories": [{k: s[k] for k in ("id", "region", "category", "bill_stage", "title", "summary", "sources", "reaction_query", "videos") if s.get(k)}
-                    for s in shown]}, compact=True)
+        # 언론사가 지은 기사 제목은 사이트에 싣지 않는다. 언론사 이름과 시각, 주소만 준다
+        "stories": [{**{k: s[k] for k in ("id", "region", "category", "bill_stage", "title", "summary", "reaction_query", "videos") if s.get(k)},
+                     "sources": [{k: x[k] for k in ("outlet", "url", "time")} for x in s["sources"]]} for s in shown]}, compact=True)
     if closed:     # 마감한 날의 작업 기록은 비운다. 기사 목록을 오래 쌓아 두지 않는다
         state = {"seen": [], "stories": [], "loose": [], "again": [], "todo": [], "closed": True}
     else:

@@ -33,6 +33,8 @@
     {"google": {"hani.co.kr": "한겨레"}},
     {"google": {"etnews.com": "전자신문", "zdnet.co.kr": "지디넷코리아", "aitimes.com": "AI타임스", "hankyung.com": "한국경제", "mk.co.kr": "매일경제"},
      "topic": "(AI OR 인공지능 OR 반도체 OR 엔비디아 OR 오픈AI OR 챗GPT OR 제미나이 OR 클로드 OR 머스크)"},
+    {"google": {"etnews.com": "전자신문", "zdnet.co.kr": "지디넷코리아", "aitimes.com": "AI타임스", "hankyung.com": "한국경제", "mk.co.kr": "매일경제", "edaily.co.kr": "이데일리"},
+     "name": "로봇과 양자", "every": 2, "topic": "(휴머노이드 OR 로봇 OR 자율주행 OR \"피지컬 AI\" OR 양자컴퓨터 OR 양자기술 OR 양자암호 OR 양자통신)"},
     {"google": {"hankyung.com": "한국경제", "mk.co.kr": "매일경제", "sedaily.com": "서울경제", "edaily.co.kr": "이데일리"},
      "topic": "(부동산 OR 아파트 OR 금리 OR 법안 OR 세금 OR 투자)"},
     {"google": {"kbs.co.kr": "KBS", "imbc.com": "MBC", "sbs.co.kr": "SBS", "jtbc.co.kr": "JTBC", "ytn.co.kr": "YTN", "yonhapnewstv.co.kr": "연합뉴스TV", "yna.co.kr": "연합뉴스", "newsis.com": "뉴시스", "news1.kr": "뉴스1", "mt.co.kr": "머니투데이", "hankyung.com": "한국경제", "mk.co.kr": "매일경제", "edaily.co.kr": "이데일리", "chosun.com": "조선일보", "joongang.co.kr": "중앙일보", "donga.com": "동아일보", "khan.co.kr": "경향신문", "hankookilbo.com": "한국일보", "kmib.co.kr": "국민일보", "segye.com": "세계일보", "heraldcorp.com": "헤럴드경제", "asiae.co.kr": "아시아경제", "fnnews.com": "파이낸셜뉴스", "gqkorea.co.kr": "GQ 코리아"},

@@ -11,7 +11,7 @@ let region = null;                      // 크게 펼친 칸. 넓은 화면에�
 const REGIONS = ["국내", "국외", "AI"];
 const wide = matchMedia("(min-width: 60rem)");
 const CATS = ["유행", "정치", "법안", "정책", "경제", "부동산", "투자", "사회", "재난", "의료", "전쟁", "군사", "외교", "국제", "과학·IT", "문화", "연예", "스포츠",
-  "AI 기업", "AI 신모델", "AI 정책", "AI 투자", "AI 발언", "반도체", "기술유출"];
+  "AI 기업", "AI 신모델", "AI 정책", "AI 투자", "AI 발언", "피지컬 AI", "양자기술", "반도체", "기술유출"];
 let cat = null;                         // 고른 카테고리. 그 뉴스를 칸마다 맨 위로 올린다
 let last = null;                        // 지금 화면에 그린 하루치 뉴스
 const places = {};                      // 칸마다 읽던 자리
@@ -67,15 +67,16 @@ function reactions(s) {
 
 function story(s, broadcasters) {
   const list = el("ul");
-  for (const x of s.sources) list.append(el("li", {}, el("b", { textContent: x.outlet }), link(x.url, x.title)));
+  for (const x of s.sources) list.append(el("li", {}, link(x.url, `${x.outlet} 원문 보기`), x.time ? ` ${clock(x.time)}` : ""));
+  const names = [...new Set(s.sources.map((x) => x.outlet))];
   const node = el("article", {},
     el("h3", {}, el("span", { className: "cat", textContent: `[${s.category}]` }), " " + s.title));
   if (s.bill_stage) node.append(el("span", { className: "stage", textContent: s.bill_stage }));
-  if (new Set(s.sources.map((x) => x.outlet)).size === 1) node.append(el("span", { className: "one", textContent: "한 곳만 보도" }));
+  if (names.length === 1) node.append(el("span", { className: "one", textContent: "한 곳만 보도" }));
   node.append(omr(broadcasters, s.sources));
   if (s.summary) node.append(el("details", {}, el("summary", { textContent: "설명 더보기" }), el("p", { textContent: s.summary })));
   node.append(
-    el("details", {}, el("summary", { textContent: `출처 더보기 (${s.sources.length})` }), list));
+    el("details", {}, el("summary", { textContent: `출처 더보기 (${names.slice(0, 3).join(", ")}${names.length > 3 ? ` 외 ${names.length - 3}곳` : ""})` }), list));
   const r = reactions(s);
   if (r) node.append(r);
   return node;

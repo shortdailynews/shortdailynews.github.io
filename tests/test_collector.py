@@ -451,7 +451,7 @@ class Hostile(unittest.TestCase):
         def mk(): return {"category": "국제", "title": "중국이 남중국해 스카버러 암초의 첫 생태조사 보고서 12건을 공개했다.", "summary": "", "sources": [{"title": "중국, 남중국해 스카버러 암초 첫 생태조사 보고서 12건 공개", "url": "u"}]}
         yes = lambda text: {"checks": [{"n": 0, "same": True}]}
         s = mk()
-        self.assertEqual(digest.too_close([s, {**mk(), "category": "정치"}], 9), [s])
+        self.assertEqual(len(digest.too_close([s, {**mk(), "category": "정치"}], 9)), 2)
         good = "스카버러 암초를 처음 생태조사한 보고서 12건이 중국에 의해 남중국해에서 공개됐다."
         for title in ("스카버러 암초를 처음 생태조사한 보고서 13건이 중국에 의해 남중국해에서 공개됐다.", "중국이 남중국해 스카버러 암초 생태조사 보고서 12건을 공개하지 않았다.",
                       "일본이 새 배 12척을 만들었다.", good.replace("공개됐다", "전격 공개됐다"), good + " http://a.com.", 3, None):
@@ -528,6 +528,21 @@ class Hostile(unittest.TestCase):
         def yes(text): seen.append(text); return [{"q": 0, "same": 0}, {"q": 9, "same": 0}, {"q": 0, "same": 99}, None]
         self.assertTrue(go("채널A", q, [], ["교수들 시국선언 전수조사 해 보니"], match=yes)); self.assertFalse(go("채널A", q, [], ["교수들 시국선언 전수조사 해 보니"], match=lambda t: [{"q": 0, "same": -1}]))
         self.assertIn("0. 교수들 시국선언", seen[0]); self.assertFalse(go("채널A", q, [], ["새해 해맞이 명소"], match=yes)); self.assertEqual(len(seen), 1)
+    def test_price_words_are_plain(self):
+        for a, b in (("서울 집값이 1% 폭락했다.", "서울 집값이 1% 하락했다."), ("원유 재고 급증으로 유가가 급락세를 보였다.", "원유 재고 증가로 유가가 하락세를 보였다."), ("민원 급증이 확인됐다.", "민원 증가가 확인됐다."), ("환자 급감은 처음이다.", "환자 감소는 처음이다."),
+                     ("장관이 '집값 폭락'을 언급했다.", "장관이 '집값 폭락'을 언급했다."), ("주가 급등락이 이어졌다.", "주가 급등락이 이어졌다."), ("코스피 대폭락", "코스피 하락"), ("급증이다.", "급증이다.".replace("급증", "증가"))):
+            self.assertEqual(digest.plain(a), b); self.assertEqual(digest.plain(b), b)
+        s = {"id": "a", "region": "국내", "category": "경제", "title": "유가가 3% 급등했다.", "summary": "", "headline": "유가가 3% 급등했다.", "proved": ["유가가 3% 급등했다."], "sources": []}
+        digest.settle(s); self.assertEqual(s["title"], "유가가 3% 상승했다."); self.assertFalse(digest.unproved(s))
+        mk = lambda t, c="경제": {"region": "국외", "category": c, "title": t, "summary": "", "sources": []}
+        for t, c, want in (("후지쓰가 양자컴퓨터에 3000억 엔을 투자한다.", "투자", ("AI", "양자기술")), ("현대차가 휴머노이드 로봇을 공장에 넣었다.", "경제", ("AI", "피지컬 AI")), ("한미 정상이 양자 회담을 했다.", "국제", ("국외", "국제")), ("자율주행 드론이 기지를 공격했다.", "전쟁", ("국외", "전쟁"))):
+            x = mk(t, c); digest.settle(x); self.assertEqual((x["region"], x["category"]), want)
+    def test_loud_words_are_rewritten(self):
+        s = {"id": "a", "category": "정치", "title": "보스턴이 시카고를 꺾고 13연승을 질주했다.", "summary": "", "sources": [{"title": "전혀 다른 제목", "url": "u"}]}
+        self.assertEqual(digest.loud(s), ["질주"]); self.assertEqual(digest.loud({**s, "title": "대표가 '충격'이라고 말했다."}), []); self.assertIn("loud: 질주", digest.reword_prompt([s]))
+        yes = lambda t: {"checks": [{"n": 0, "diff": "", "same": True}]}
+        self.assertEqual(digest.reword([dict(s)], {"stories": [{"id": "E1", "title": "보스턴이 시카고를 꺾고 13연승 돌풍을 질주했다.", "summary": ""}]}, yes), [])
+        self.assertEqual(len(digest.reword([s], {"stories": [{"id": "E1", "title": "보스턴이 시카고를 꺾고 13연승을 했다.", "summary": ""}]}, yes)), 1); self.assertEqual(digest.too_close([s], 9), [])
     def test_old_peer_means_old(self):
         old, now_ = datetime(2019, 1, 11, 9, tzinfo=K), datetime(2027, 1, 1, 9, tzinfo=K)
         t = "대검 징계위, 김태우 수사관 ‘해임’ 확정"

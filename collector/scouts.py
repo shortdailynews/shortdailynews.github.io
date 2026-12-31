@@ -111,7 +111,7 @@ def hear(videos, see, log=print):
         v, name, what = videos[n], clean(str(r.get("name") or ""), 60).strip(" '\"‘’“”#."), clean(str(r.get("what") or ""), 120).rstrip(" .")
         said, bits = f"{v['title']} {v['desc']} {r.get('heard')}", digest._bits(name)
         what = tidy(what)
-        why = ("따라 하는 유행이 아님" if r.get("kind") not in KINDS else "요즘 유행이 아님" if r.get("now") is not True else "싣기 어려운 내용" if r.get("safe") is not True else "명절이나 기념일" if _DAYS.fullmatch(name) else "이름이 이상함" if not 2 <= len(name) <= 30 or not flat(name) or flat(name) not in flat(said) and len(bits & digest._bits(said)) < 0.5 * max(len(bits), 1)
+        why = ("따라 하는 유행이 아님" if r.get("kind") not in KINDS else "요즘 유행이 아님" if r.get("now") is not True else "싣기 어려운 내용" if r.get("safe") is not True else "명절이나 기념일" if _DAYS.fullmatch(name) else "이름이 이상함" if not 2 <= len(name) <= 30 or not flat(name) or re.search(r"[\u3040-\u30ff\u4e00-\u9fff]", name) or flat(name) not in flat(said) and len(bits & digest._bits(said)) < 0.5 * max(len(bits), 1)
                else "설명이 이상함" if not 8 <= len(what) <= 90 or digest.LOUD.search(what) or digest._LINK.search(name + " " + what) else "")
         log(f"  유튜버 {v['by']}: {name} / {what}" + (f" (뺌: {why})" if why else ""))
         if not why:

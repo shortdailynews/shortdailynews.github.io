@@ -112,8 +112,7 @@ def parse_feed(raw, outlet, google=None):
             continue
         # 구글 뉴스의 설명은 제목 반복이라 쓰지 않는다.
         desc = "" if google else clean(f.get("description") or f.get("summary"), 350)
-        key = outlet + re.sub(r"\W+", "", title)
-        items.append({"id": hashlib.sha256(key.encode()).hexdigest()[:16], "outlet": outlet,
+        items.append({"id": article_id(outlet, title), "outlet": outlet,
                       "title": title, "desc": desc, "url": url, "time": when})
     return items
 
@@ -134,6 +133,14 @@ def _try(feed):
         return feed, [], e
 
 
+def article_id(outlet, title):
+    return hashlib.sha256((outlet + re.sub(r"\W+", "", title)).encode()).hexdigest()[:16]
+
+
+def ask_key(feed):
+    return "+".join(feed["google"].values()) + " " + feed["range"]
+
+
 def google_range(last_ok, now):
     """구글 뉴스는 한 번에 100건까지만 준다. 마지막 성공 뒤의 기사만 물어 빠지는 기사를 줄인다."""
     if last_ok:
@@ -143,13 +150,16 @@ def google_range(last_ok, now):
     return "when:1d"
 
 
-def collect(feeds, day=None, health=None, now=None, log=print, pause=2):
+def collect(feeds, day=None, health=None, now=None, log=print, pause=2, asked=None, left=None):
     """모든 피드를 읽는다. 한 곳이 실패해도 나머지는 계속하고, 성공 시각을 health에 적는다."""
     if day:      # 지난날은 하루치를 통째로 물어야 하는데 한 번에 100건까지만 주므로 방송사마다, 날짜를 나눠 묻는다
         d = datetime.fromisoformat(day)
         spans = [f"after:{d - timedelta(days=1):%Y-%m-%d} before:{d + timedelta(days=1):%Y-%m-%d}", f"after:{d:%Y-%m-%d} before:{d + timedelta(days=2):%Y-%m-%d}"]
         feeds = [f for f in feeds if "url" in f] + [{**f, "google": g, "range": r} for f in feeds if "google" in f
                  for g in ([f["google"]] if "topic" in f else [{k: v} for k, v in f["google"].items()]) for r in spans]
+        # asked에는 이미 물어본 것을 적어, 구글이 막으면 다음 실행에 남은 것만 이어서 묻는다
+        asked = {} if asked is None else asked
+        feeds = [f for f in feeds if "url" in f or ask_key(f) not in asked]
     now, health = now or datetime.now(KST), {} if health is None else health
     results = []
     with ThreadPoolExecutor(8) as pool:
@@ -167,9 +177,14 @@ def collect(feeds, day=None, health=None, now=None, log=print, pause=2):
         err = results[-1][2]
         if isinstance(err, urllib.error.HTTPError) and err.code in (429, 503):
             blocked = err
-        elif not err and not day:
-            health[key(f)] = now.isoformat(timespec="minutes")
-        time.sleep(pause)
+        elif not err:
+            if day:
+                asked[ask_key(f)] = 1
+            else:
+                health[key(f)] = now.isoformat(timespec="minutes")
+        time.sleep(pause * 3 if day else pause)
+    if left is not None:     # 구글이 막아 아직 못 물은 것
+        left += [f for f, _, err in results if err and "google" in f]
     out = {}
     for feed, items, err in results:
         log(f"{len(items):>4}건 {feed.get('outlet') or key(feed)} {feed.get('url') or feed.get('range', '')}"

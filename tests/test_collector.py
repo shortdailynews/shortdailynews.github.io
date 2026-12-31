@@ -98,6 +98,38 @@ class Mixups(unittest.TestCase):
         for t in ("[사진]드레스 입은 배우 경수진", "農村振興庁長「ロイヤルティー負担の大きい", "[12뉴스] 오늘의 주요뉴스"):
             self.assertTrue(feeds.NOT_NEWS.search(t))
 
+class Check(unittest.TestCase):
+    """검수: 한 사건에 다른 일이 섞이거나 옛 소식이 글을 덮어쓴 것을 고친다."""
+    def fire(self):
+        t = ["대전 중고가전 매장 화재, 요양병원 환자 180명 대피", "대전 중고 가전 매장서 큰불, 요양병원 180명 긴급 대피", "대전 초등학교 급식실서 불, 260명 대피"]
+        return {"id": "s", "title": "대전의 한 초등학교 급식실에서 불이 나 260명이 대피했다.", "summary": "", "updated": "", "sources": [
+            {"outlet": o, "title": x, "url": f"https://ex.com/{i}", "time": f"2026-12-30T1{i}:00+09:00"} for i, (o, x) in enumerate(zip("가나다", t))]}
+    def test_other_event_is_split_and_title_fixed(self):
+        s = self.fire()
+        out = digest.fix([s], {"fixes": [{"id": "E1", "wrong": [2], "title": "대전 중고가전 매장에서 불이 나 요양병원 환자 180명이 대피했다.", "summary": ""}]})
+        self.assertEqual([x["title"][:6] for x in out], ["대전 초등학"]); self.assertIn("180명", s["title"]); self.assertEqual(len(s["sources"]), 2)
+    def test_bad_answers_change_nothing(self):
+        for f in ({"wrong": [0, 1], "title": "", "summary": ""}, {"wrong": [2], "title": "불이 나 999명이 대피했다.", "summary": ""}, {"wrong": [], "title": "프로농구 경기에서 홈팀이 이겼다.", "summary": ""}, {"wrong": ["x", 99, -1], "title": 3}):
+            s = self.fire(); digest.fix([s], {"fixes": [{"id": "E1", **f}]})
+            self.assertEqual((s["title"], len(s["sources"])), (self.fire()["title"], 3))
+        for bad in (None, [], {"fixes": [None, 3, {}, {"id": ["x"]}]}):
+            self.assertEqual(digest.fix([self.fire()], bad), [])
+    def test_backfill_continues_after_block(self):
+        calls, F = [], [{"google": {"a.com": o}} for o in "가나"]
+        def f(x):
+            calls.append(feeds.ask_key(x))
+            if len(calls) == 3: raise feeds.urllib.error.HTTPError("u", 429, "", {}, None)
+            return []
+        keep, feeds.fetch = feeds.fetch, f
+        try:
+            asked, left = {}, []
+            feeds.collect(F, day="2026-12-30", log=lambda *_: None, pause=0, asked=asked, left=left)
+            self.assertEqual((len(asked), len(left)), (2, 2))
+            left = []; feeds.collect(F, day="2026-12-30", log=lambda *_: None, pause=0, asked=asked, left=left)
+            self.assertEqual((len(asked), left, len(calls)), (4, [], 5))
+        finally:
+            feeds.fetch = keep
+
 class Rebuild(unittest.TestCase):
     def test_old_page_stays_until_done(self):
         with tempfile.TemporaryDirectory() as t:

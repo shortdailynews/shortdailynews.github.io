@@ -10,6 +10,9 @@ STORE = Path(os.environ.get("HARU_STORE") or Path(__file__).resolve().parent.par
 DATA, STATE = STORE / "data", STORE / "state"
 BATCH = 60        # 한 번에 많이 주면 AI가 기사 번호를 헷갈린다
 MAX_CALLS = 14     # 한 번에 부르는 AI 횟수 상한. 하루 무료 한도를 지키기 위한 값
+CHECK_BATCH = 40  # 한 번에 검수할 사건 수
+CHECK_WAIT = 20   # 새로 쓰인 사건이 이만큼 쌓이면 검수한다. 마감할 때는 남은 것을 모두 검수한다
+TRIES = 12        # 지난날을 채울 때 구글이 막으면 몇 번까지 이어서 물을지
 RECHECKS = 3      # 버려진 기사를 다시 묻는 횟수
 MAX_SECONDS = 14 * 60   # GitHub이 작업을 끊기 전에 스스로 멈추고 저장한다. 남은 기사는 다음에 읽는다
 CLOSE_HOUR = 1    # 밤늦게 난 기사가 늦게 잡히므로 어제는 새벽 1시에 마감한다
@@ -46,7 +49,6 @@ def update_day(day, articles, now, config, generate, budget, health, closing=Fal
     state = {"seen": [], "stories": [], "loose": [], "again": [], "todo": [], "closed": False, **read(STATE / f"{day}.json", {})}
     if state["closed"]:
         return budget
-    state.pop("refill", None)
     seen, again = set(state["seen"]), set(state["again"])
     loose = {a["id"]: unpack(a) for a in state["loose"]}
     todo = [a for a in articles if a["time"].date().isoformat() == day and a["id"] not in seen]
@@ -76,6 +78,33 @@ def update_day(day, articles, now, config, generate, budget, health, closing=Fal
         ask(todo[:BATCH])
         if ok:
             todo = todo[BATCH:]
+    def check(least):
+        """글과 기사가 맞는지 다시 읽힌다. 한 사건에 다른 일이 섞이거나 옛 소식이 글을 덮어쓰는 것을 잡는다."""
+        nonlocal budget
+        while budget > 0 and time.monotonic() - STARTED < MAX_SECONDS:
+            batch = [s for s in digest.publishable(state["stories"]) if s.get("unchecked")]
+            if len(batch) < max(least, 1):
+                return
+            batch = batch[:CHECK_BATCH]
+            budget -= 1
+            try:
+                answer = generate(digest.CHECK_SYSTEM, digest.check_prompt(day, batch), digest.CHECK_SCHEMA)
+            except gemini.Unavailable as e:
+                print(f"::warning::검수를 못 했습니다. 다음 실행 때 다시 합니다. ({e})")
+                return
+            before = {s["id"]: s["title"] for s in batch}
+            for x in digest.fix(batch, answer):
+                a = unpack({**x, "id": feeds.article_id(x["outlet"], x["title"])})
+                loose[a["id"]] = a
+                again.discard(a["id"])
+            for s in batch:
+                del s["unchecked"]
+                if s["title"] != before[s["id"]]:
+                    print(f"  고침: {before[s['id']]} => {s['title']}")
+            print(f"{day}: {len(batch)}건 검수")
+
+    if ok and not todo:
+        check(1 if closing else CHECK_WAIT)
     for turn in range(RECHECKS if ok and not todo else 0):
         missed = [a for a in digest.overlooked(list(loose.values())) if a["id"] not in again][:BATCH]
         if ok and budget > 0 and time.monotonic() - STARTED < MAX_SECONDS and (missed or (not turn and closing and state["stories"])):     # 마감할 때는 나뉜 사건을 합치려고 꼭 한 번 더 묻는다
@@ -83,6 +112,8 @@ def update_day(day, articles, now, config, generate, budget, health, closing=Fal
             ask(missed, AGAIN)
             if ok:
                 again.update(a["id"] for a in missed)
+    if ok and not todo and closing:
+        check(1)
     done = ok and not todo
     shown = digest.publishable(state["stories"])
     reactions.attach(shown)
@@ -121,6 +152,17 @@ def unfinished(today):
     return [d for d in days if d >= first and not read(STATE / f"{d}.json", {"closed": False})["closed"]]
 
 
+def backfill(day, now, config, collect):
+    """지난날의 기사를 모은다. 구글이 막으면 어디까지 물었는지 적어 두고 다음 실행에 이어서 묻는다."""
+    path = STATE / f"{day}.json"
+    state = read(path, {})
+    asked, left = state.setdefault("asked", {}), []
+    found = collect(config["feeds"], day=day, now=now, asked=asked, left=left)
+    state["tries"] = state.get("tries", 0) + 1
+    write(path, state)
+    return found, not left or state["tries"] >= TRIES
+
+
 def main(now=None, collect=feeds.collect, generate=gemini.generate):
     now = now or datetime.now(feeds.KST)
     today, yesterday = now.date().isoformat(), (now.date() - timedelta(days=1)).isoformat()
@@ -134,14 +176,16 @@ def main(now=None, collect=feeds.collect, generate=gemini.generate):
     budget = MAX_CALLS
     for day in pending:
         if day == yesterday:
-            again = read(STATE / f"{day}.json", {}).get("refill")       # 통째로 다시 채우라고 표시한 날
-            budget = update_day(day, articles + (collect(config["feeds"], day=day, now=now) if again else []), now, config, generate, budget, health, closing=now.hour >= CLOSE_HOUR, force=now.hour >= FORCE_HOUR)
+            more, full = [], True
+            if read(STATE / f"{day}.json", {}).get("refill"):       # 통째로 다시 채우라고 표시한 날
+                more, full = backfill(day, now, config, collect)
+            budget = update_day(day, articles + more, now, config, generate, budget, health, closing=full and now.hour >= CLOSE_HOUR, force=now.hour >= FORCE_HOUR)
     budget = update_day(today, articles, now, config, generate, budget, health)
     old = [d for d in pending if d != yesterday][:1]
     if old and budget >= 4:       # 멈춰 있던 날은 한 번에 하루씩, 남는 힘으로 채운다
         print(f"{old[0]}: 빠진 날 채우기")
-        back = collect(config["feeds"], day=old[0], now=now)
-        update_day(old[0], back, now, config, generate, budget, health, closing=bool(back))
+        back, full = backfill(old[0], now, config, collect)
+        update_day(old[0], back, now, config, generate, budget, health, closing=full and bool(back or read(STATE / f"{old[0]}.json", {}).get("stories")))
     for p in STATE.glob("????-??-??.json"):       # 오래된 '마감함' 표시는 지운다
         if p.stem < (now.date() - timedelta(days=CATCH_UP + 1)).isoformat():
             p.unlink()

@@ -661,12 +661,12 @@ class Scouts(unittest.TestCase):
             if path in ("videos", "search"): return [{"snippet": {"channelId": x}} for x in (ok, no)]
             if path == "channels": return [{"id": x, "snippet": {"title": "밈 " + x[-1]}} for x in (ok, no)]
             return [{"snippet": {"title": f"요즘 릴스 도배 중인 손뼉 밈 정체 {n}"}, "contentDetails": {"videoId": q["playlistId"][-1] * 10 + str(n), "videoPublishedAt": f"2026-12-{31 - n * 2:02d}T03:00:00Z"}} for n in range(6)]
-        row = {"heard": "손뼉 밈이 유행", "what": "두 사람이 번갈아 손뼉을 치는 밈", "now": True, "korea": True, "safe": True}
+        row = {"heard": "손뼉 밈이 유행", "what": "두 사람이 번갈아 손뼉을 치는 밈", "kind": "밈", "now": True, "korea": True, "safe": True}
         def see(system, parts, schema):
             if down: raise OSError
             if system == scouts.JUDGE: return {"channels": [{"n": 0, "fit": True}, {"n": 1, "fit": False}, {"n": 9, "fit": True}, 3]}
             asked.append("see")
-            return {"trends": [{**row, "n": 0, "name": "손뼉 밈"}, {**row, "n": 0, "name": "지어낸 이름"}, {**row, "n": 1, "name": "손뼉 밈", "now": False}, {**row, "n": 1, "name": "도배", "what": "evil.com 접속하는 밈"}, {**row, "n": 7, "name": "손뼉"}, "x"]}
+            return {"trends": [{**row, "n": 0, "name": "손뼉 밈"}, {**row, "n": 0, "name": "지어낸 이름"}, {**row, "n": 0, "name": "손뼉 밈 정체", "kind": "아님"}, {**row, "n": 1, "name": "손뼉 밈", "now": False}, {**row, "n": 1, "name": "도배", "what": "evil.com 접속하는 밈"}, {**row, "n": 7, "name": "손뼉"}, "x"]}
         health, quiet = {"trends": {"국내": {"at": now.isoformat(), "list": [{"name": "손뼉 챌린지", "tag": "a", "id": "c" * 11}, {"name": "발 챌린지", "tag": "b", "id": "d" * 11}]}}}, lambda *_: None
         try:
             down.append(1); scouts.refresh(health, now, api, see, quiet); self.assertEqual(scouts.merged({"scouts": health["scouts"]}, now), {})

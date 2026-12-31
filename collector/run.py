@@ -355,7 +355,7 @@ def note_past(generate):
         note_down(path.stem, rest, generate)
         left = len(notes.due(rest))
         for s in day["stories"]:
-            for k in ("note_of", *(("title", "summary") if s.get("note") else ()), *(() if left else ("note_tries", "note_why"))):
+            for k in ("note_of", *(("title", "summary") if s.get("note") else ()), *(("note_tries", "note_why") if s.get("note") or not left else ())):
                 s.pop(k, None)
         if not left:
             day["noted"] = True

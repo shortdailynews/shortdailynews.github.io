@@ -649,5 +649,36 @@ class Hostile(unittest.TestCase):
             if keep is None: del os.environ["YOUTUBE_API_KEY"]
             else: os.environ["YOUTUBE_API_KEY"] = keep
 
+class Scouts(unittest.TestCase):
+    def test_new_videos_are_watched_once(self):
+        import os, scouts, reactions
+        from datetime import datetime, timedelta
+        now, keep = datetime(2027, 1, 1, 12, tzinfo=feeds.KST), os.environ.get("YOUTUBE_API_KEY")
+        os.environ["YOUTUBE_API_KEY"] = "k"; reactions.used = {}; asked, down = [], []
+        ok, no = "UC" + "a" * 22, "UC" + "b" * 22
+        def api(path, **q):
+            asked.append(path)
+            if path in ("videos", "search"): return [{"snippet": {"channelId": x}} for x in (ok, no)]
+            if path == "channels": return [{"id": x, "snippet": {"title": "밈 " + x[-1]}} for x in (ok, no)]
+            return [{"snippet": {"title": f"요즘 릴스 도배 중인 손뼉 밈 정체 {n}"}, "contentDetails": {"videoId": q["playlistId"][-1] * 10 + str(n), "videoPublishedAt": f"2026-12-{31 - n * 2:02d}T03:00:00Z"}} for n in range(6)]
+        row = {"heard": "손뼉 밈이 유행", "what": "두 사람이 번갈아 손뼉을 치는 밈", "now": True, "korea": True, "safe": True}
+        def see(system, parts, schema):
+            if down: raise OSError
+            if system == scouts.JUDGE: return {"channels": [{"n": 0, "fit": True}, {"n": 1, "fit": False}, {"n": 9, "fit": True}, 3]}
+            asked.append("see")
+            return {"trends": [{**row, "n": 0, "name": "손뼉 밈"}, {**row, "n": 0, "name": "지어낸 이름"}, {**row, "n": 1, "name": "손뼉 밈", "now": False}, {**row, "n": 1, "name": "도배", "what": "evil.com 접속하는 밈"}, {**row, "n": 7, "name": "손뼉"}, "x"]}
+        health, quiet = {"trends": {"국내": {"at": now.isoformat(), "list": [{"name": "손뼉 챌린지", "tag": "a", "id": "c" * 11}, {"name": "발 챌린지", "tag": "b", "id": "d" * 11}]}}}, lambda *_: None
+        try:
+            down.append(1); scouts.refresh(health, now, api, see, quiet); self.assertEqual(scouts.merged({"scouts": health["scouts"]}, now), {})
+            down.clear(); scouts.refresh(health, now + timedelta(hours=7), api, see, quiet)
+            self.assertEqual((list(health["scouts"]["ok"]), len(health["scouts"]["told"]), health["scouts"]["queue"], asked.count("see")), ([ok], 1, [], 1))
+            self.assertEqual([t["name"] for t in scouts.merged(health, now)["국내"]["list"]], ["손뼉 밈", "발 챌린지"])
+            n = len(asked); scouts.refresh(health, now + timedelta(hours=8), api, see, quiet); self.assertEqual(len(asked), n)
+            scouts.refresh(health, now + timedelta(hours=14), api, see, quiet); self.assertEqual(asked.count("see"), 1)      # 같은 영상을 다시 보지 않는다
+            scouts.refresh(health, now + timedelta(days=20), api, see, quiet); self.assertEqual(health["scouts"]["told"], [])
+        finally:
+            if keep is None: del os.environ["YOUTUBE_API_KEY"]
+            else: os.environ["YOUTUBE_API_KEY"] = keep
+
 if __name__ == "__main__":
     unittest.main()

@@ -105,20 +105,25 @@ function story(s, broadcasters) {
   return node;
 }
 
-// 유행하는 챌린지와 밈. 틱톡과 인스타그램은 순위를 공개하지 않아 유튜브 짧은 영상에서 센 것이다
+const day = (iso) => {
+  const [, m, d] = String(iso).split(/[-T]/);
+  return `${+m}월 ${+d}일`;
+};
+
+// 유행하는 챌린지와 밈. 틱톡과 인스타그램은 순위를 공개하지 않아 유행을 소개하는 유튜버와 유튜브 짧은 영상에서 찾는다
 function trend(name, { list, at }) {
   const rows = list.filter((t) => /^[\w-]{11}$/.test(t.id) && t.tag && t.what).map((t) => {
     const tag = encodeURIComponent(t.tag);
     return el("li", {}, el("b", { textContent: t.name || t.tag }), el("span", { className: "what", textContent: t.what }),
-      el("span", { className: "note", textContent: `2주 동안 찾은 영상 ${Number(t.count)}개, 조회수 합계 ${Number(t.views).toLocaleString("ko-KR")}회` }),
-      el("span", { className: "go" }, link("https://www.youtube.com/watch?v=" + t.id, "가장 많이 본 영상"), link("https://www.tiktok.com/tag/" + tag, "틱톡에서 보기"), link(`https://www.instagram.com/explore/tags/${tag}/`, "인스타그램에서 보기")));
+      el("span", { className: "note", textContent: t.by ? `유튜버 ${t.by}, ${day(t.on)} 소개` : `2주 동안 찾은 영상 ${Number(t.count)}개, 조회수 합계 ${Number(t.views).toLocaleString("ko-KR")}회` }),
+      el("span", { className: "go" }, link("https://www.youtube.com/watch?v=" + t.id, t.by ? "소개 영상" : "가장 많이 본 영상"), link("https://www.tiktok.com/tag/" + tag, "틱톡에서 보기"), link(`https://www.instagram.com/explore/tags/${tag}/`, "인스타그램에서 보기")));
   });
   if (!rows.length) throw new Error("비어 있음");
   const node = el("article", {},
-    el("h3", {}, el("span", { className: "cat", textContent: "[유행]" }), ` ${name === "국내" ? "한국" : "해외"} 짧은 영상에서 많이 보는 챌린지와 밈 ${rows.length}가지`),
+    el("h3", {}, el("span", { className: "cat", textContent: "[유행]" }), ` ${name === "국내" ? "한국" : "해외"} 틱톡·릴스에서 유행하는 밈과 챌린지 ${rows.length}가지`),
     el("p", { className: "added", textContent: `${when(at)} 기준` }),
     el("ol", { className: "trends" }, ...rows),
-    el("details", {}, el("summary", { textContent: "어떻게 골랐나요" }), el("p", { className: "note", textContent: "지난 2주 동안 유튜브에 올라온 짧은 영상의 제목에서, 서로 다른 채널 둘 이상이 쓴 챌린지와 밈의 이름을 찾아 조회수 합계가 10만 회를 넘는 것만 많이 본 순으로 골랐습니다. 설명은 AI가 대표 영상과 제목을 보고 적었습니다. 틱톡과 인스타그램 링크는 같은 이름의 해시태그를 모아 보는 화면이고, 로그인을 요구하거나 영상이 없을 수 있습니다." })));
+    el("details", {}, el("summary", { textContent: "어떻게 골랐나요" }), el("p", { className: "note", textContent: "밈과 챌린지를 소개하는 유튜버들의 새 영상을 몇 시간마다 확인하고, AI가 영상을 보고 이름과 설명을 적습니다. 유튜버 이름이 없는 것은 지난 2주 동안 유튜브에 올라온 짧은 영상의 제목에서, 서로 다른 채널 둘 이상이 쓴 챌린지와 밈의 이름을 찾아 조회수 합계가 10만 회를 넘는 것만 많이 본 순으로 골랐습니다. 설명은 AI가 썼으므로 틀릴 수 있습니다. 틱톡과 인스타그램 링크는 같은 이름의 해시태그를 모아 보는 화면이고, 로그인을 요구하거나 영상이 없을 수 있습니다." })));
   node.dataset.id = "trend-" + name;
   return node;
 }

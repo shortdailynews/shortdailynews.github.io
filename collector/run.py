@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-import dates, digest, feeds, gemini, reactions
+import dates, digest, feeds, gemini, reactions, scouts
 
 STORE = Path(os.environ.get("HARU_STORE") or Path(__file__).resolve().parent.parent / "store")
 DATA, STATE = STORE / "data", STORE / "state"
@@ -267,7 +267,8 @@ def update_day(day, articles, now, config, generate, budget, health, closing=Fal
         s.setdefault("added", now.isoformat(timespec="minutes"))
     if day == now.date().isoformat():       # 지난날에 오늘 유행을 붙이지 않는다
         reactions.refresh_trends(health, now)
-        state["trends"] = {r: t for r, t in health.get("trends", {}).items() if t["list"] and now - datetime.fromisoformat(t["at"]) < timedelta(days=2)}
+        scouts.refresh(health, now)
+        state["trends"] = scouts.merged(health, now)
     if not todo:       # 영상을 보는 일은 AI를 많이 써서, 읽지 못한 기사가 밀려 있으면 미룬다
         reactions.attach(shown)
     if day == now.date().isoformat():       # 지난날에 오늘 순위를 붙이지 않는다

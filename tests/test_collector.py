@@ -345,6 +345,18 @@ class Run(unittest.TestCase):
         self.assertEqual(asked, [None, "2026-12-29", None, None])
         self.assertTrue(self.day(29)["closed"] and self.day(30)["closed"]); self.assertEqual(len(self.day(29)["stories"]), 1)
 
+    def test_long_gap_refills_yesterday(self):
+        asked = []
+        def collect(f, day=None, **k):
+            asked.append(day); a = [art(310, "KBS", "국회 예산안 통과"), art(311, "SBS", "국회 예산안 통과")]
+            return [art(300, "KBS", "국회 예산안 통과", day=30, hour=5), art(301, "SBS", "국회 예산안 통과", day=30, hour=5)] if day else a
+        gen = lambda s, p, c, **_: judge(s, p) or {"stories": [ans([0, 1])], "merges": []}
+        run.write(run.DATA / "2026-12-29.json", {}); run.write(run.STATE / "2026-12-29.json", {"closed": True})
+        run.write(run.STATE / "health.json", {"ran": "2026-12-29T23:00+09:00"})
+        run.main(datetime(2026, 12, 31, 9, tzinfo=K), collect, gen)
+        self.assertEqual(asked, [None, "2026-12-30"]); self.assertEqual(len(self.day(30)["stories"]), 1); self.assertTrue(self.day(30)["closed"])
+        run.main(datetime(2026, 12, 31, 10, tzinfo=K), collect, gen); self.assertEqual(asked[2:], [None])
+
     def test_alarm_only_when_ai_is_stuck(self):
         t = lambda h, m=7: datetime(2026, 12, 31, h, m, tzinfo=K)
         run.write(run.STATE / "health.json", {"ai": "2026-12-31T02:00+09:00"})

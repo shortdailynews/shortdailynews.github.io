@@ -20,7 +20,8 @@ RECHECKS = 3      # 버려진 기사를 다시 묻는 횟수
 MAX_SECONDS = 14 * 60   # GitHub이 작업을 끊기 전에 스스로 멈추고 저장한다. 남은 기사는 다음에 읽는다
 CLOSE_HOUR = 1    # 밤늦게 난 기사가 늦게 잡히므로 어제는 새벽 1시에 마감한다
 STALE_HOURS = 6   # AI 요약이 이만큼 멈추면 GitHub이 실패 메일을 보내게 한다
-FORCE_DAYS = 3    # AI가 계속 멈춰 있어도 이만큼 지난 날은 있는 내용으로 마감한다. 그 전에는 AI가 돌아오기를 기다렸다가 마저 정리한다
+FORCE_DAYS = 6    # AI가 계속 멈춰 있어도 이만큼 지난 날은 있는 내용으로 마감한다. 그 전에는 AI가 돌아오기를 기다렸다가 마저 정리한다
+LONG_GAP = 12     # 이만큼 멈춰 있었으면 어제 기사를 날짜로 다시 찾는다
 CATCH_UP = 7      # 멈춰 있던 동안 빠진 날을 며칠 전까지 채울지
 AGAIN = ("\n위 새 기사는 처음에 사건으로 묶이지 않았지만 여러 언론사가 다뤘거나 법안, AI, 반도체, 부동산, 금리, 유행에 관한 것이다. 한 곳만 다뤘어도 제도나 산업에 영향을 주는 새 소식이면 사건으로 만든다. 이미 있는 사건이면 그 id(E1 같은 것)에 붙이고, "
          "그날의 주요 뉴스면 새 사건으로 만든다. 그래도 사소하면 버린다. 이미 있는 사건 가운데 같은 사건이 둘 이상으로 나뉘어 있으면 merges로 합친다.")
@@ -243,7 +244,7 @@ def unfinished(today):
     if not first:
         return []
     days = [(today - timedelta(days=n)).isoformat() for n in range(CATCH_UP, 0, -1)]
-    return [d for d in days if d >= first and not read(STATE / f"{d}.json", {"closed": False})["closed"]]
+    return [d for d in days if d >= first and not read(STATE / f"{d}.json", {}).get("closed")]
 
 
 def backfill(day, now, config, collect):
@@ -263,10 +264,14 @@ def main(now=None, collect=feeds.collect, generate=gemini.generate):
     config = read(Path(__file__).parent / "feeds.json", None)
     health = read(STATE / "health.json", {})
     pending = unfinished(now.date())
+    ran = health.get("ran")
+    if ran and yesterday in pending and now - datetime.fromisoformat(ran) > timedelta(hours=LONG_GAP):       # 오래 쉬었으면 최근 기사만 봐서는 어제 새벽 기사가 빠진다
+        write(STATE / f"{yesterday}.json", {**read(STATE / f"{yesterday}.json", {}), "refill": True})
     articles = collect(config["feeds"], health=health, now=now)
     if not articles:
         print("::error::기사를 하나도 못 읽었습니다.")
         return 1
+    health["ran"] = now.isoformat(timespec="minutes")
     health["roles"] = digest.count_roles(health.get("roles"), (f"{a['title']} . {a['desc']}" for a in articles))
     budget = MAX_CALLS
     for day in pending:

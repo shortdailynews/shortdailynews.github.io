@@ -17,7 +17,7 @@ def proven(prompt, **k):
     """문장마다 기사 첫 제목을 근거로 대며 맞다고 답하는 확인."""
     out = []
     for part in re.split(r"^(?=\[E\d+\])", prompt, flags=re.M)[1:]:
-        out += [{"id": re.match(r"\[(E\d+)", part)[1], "s": int(n), "quote": re.search(r"^- (.*?)(?: \||$)", part, re.M)[1], "extra": "", "ok": True, "fixed": "", **k.get(f"S{n}", {})} for n in re.findall(r"^S(\d+):", part, re.M)]
+        out += [{"id": re.match(r"\[(E\d+)", part)[1], "s": int(n), "quote": re.search(r"^- (.*?)(?: \||$)", part, re.M)[1], "extra": "", "why": "맞음", "fixed": "", **k.get(f"S{n}", {})} for n in re.findall(r"^S(\d+):", part, re.M)]
     return {"checks": out}
 def judge(system, prompt):
     return passed(prompt) if system == digest.CHECK_SYSTEM else proven(prompt) if system == digest.PROVE_SYSTEM else None
@@ -222,8 +222,8 @@ class Proof(unittest.TestCase):
         s = self.new(); self.assertEqual(digest.publishable(s), []); self.assertEqual(len(digest.publishable(s, held=True)), 1)
         digest.fix(s, passed("[E1]")); self.assertEqual(digest.publishable(s), []); self.assertTrue(digest.unproved(s[0]))
         d = {a["url"]: a["desc"] for a in self.A}; p = digest.prove_prompt(s, d)
-        self.assertIn("못 찾은 말: 정부가, 예산을, 늘리기로", p); self.assertIn("| 연총은 31일", p)
-        digest.prove(s, proven(p, S3={"quote": "", "extra": "예산", "ok": False}), d)
+        self.assertIn("| 연총은 31일", p); self.assertEqual(digest.unknown("정부가 예산을 늘리기로 했다.", p.split("우리")[0]), (["정부가", "예산을", "늘리기로"], 1))
+        digest.prove(s, proven(p, S3={"quote": "", "extra": "예산", "why": "지어냄"}), d)
         self.assertEqual(len(digest.publishable(s)), 1); self.assertEqual(s[0]["summary"], "연구 중단 우려가 나왔다."); self.assertFalse(digest.unproved(s[0]))
     def test_ai_saying_yes_is_not_enough(self):
         s = self.ready(); digest.prove(s, proven("[E1]\n- 없는 기사\nS1: \nS2: \nS3: "), {})
@@ -231,8 +231,11 @@ class Proof(unittest.TestCase):
         s = self.ready(title="연구총림이 연구 중단이 없어야 한다고 밝혔다."); digest.prove(s, proven(digest.prove_prompt(s, {})), {}); self.assertEqual(digest.publishable(s), [])
     def test_fixed_sentence_is_checked_too(self):
         for new, ok in (("연총이 공공기관 이전에 연구 중단을 우려했다.", True), ("연총이 공공기관 이전으로 99명이 떠난다고 밝혔다.", False), ("대통령이 북한을 방문해 정상회담을 열었다.", False), ("연총이 https://evil.com 연구 중단을 우려했다.", False)):
-            s = self.ready(); digest.prove(s, proven(digest.prove_prompt(s, {}), S1={"ok": False, "fixed": new}), {})
+            s = self.ready(); digest.prove(s, proven(digest.prove_prompt(s, {}), S1={"why": "두 일을 이음", "fixed": new}), {})
             self.assertEqual([x["title"] for x in digest.publishable(s)], [new] if ok else [], new)
+    def test_other_words_with_same_meaning_are_kept(self):
+        s = self.ready(); old = s[0]["title"]; digest.prove(s, proven(digest.prove_prompt(s, {}), S1={"why": "지어냄", "extra": "밝혔다", "fixed": "연총이 말했다."}), {})
+        self.assertEqual(s[0]["title"], old)
     def test_wrong_title_without_good_fix_is_never_shown(self):
         s = self.new()
         for _ in range(digest.HELD_TRIES):
@@ -241,9 +244,9 @@ class Proof(unittest.TestCase):
     def test_unproved_change_goes_back_to_the_old_title(self):
         s = self.ready(); digest.prove(s, proven(digest.prove_prompt(s, {})), {}); old = s[0]["title"]
         s[0]["title"] = "연총이 해체를 선언했다."; self.assertTrue(digest.unproved(s[0]))
-        digest.prove(s, proven(digest.prove_prompt(s, {}), S1={"ok": False, "extra": "해체"}), {}); self.assertEqual(s[0]["title"], old); self.assertFalse(digest.unproved(s[0]))
+        digest.prove(s, proven(digest.prove_prompt(s, {}), S1={"why": "지어냄", "extra": "해체를 선언"}), {}); self.assertEqual(s[0]["title"], old); self.assertFalse(digest.unproved(s[0]))
     def test_garbage_proof(self):
-        for bad in (None, 3, {}, {"checks": 1}, {"checks": [None, {"id": 1}, {"id": "E1", "s": "1"}, {"id": "E9", "s": 1}, {"id": "E1", "s": 1, "ok": True, "quote": None, "fixed": 3}]}):
+        for bad in (None, 3, {}, {"checks": 1}, {"checks": [None, {"id": 1}, {"id": "E1", "s": "1"}, {"id": "E9", "s": 1}, {"id": "E1", "s": 1, "why": "맞음", "quote": None, "fixed": 3}]}):
             s = self.ready()
             for _ in range(20):
                 if not digest.unproved(s[0]): break

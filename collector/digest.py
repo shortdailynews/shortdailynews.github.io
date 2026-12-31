@@ -1,7 +1,7 @@
 """기사들을 사건으로 묶고 사실만 요약한다. AI 답은 그대로 믿지 않고 여기서 검사한다."""
 import math, re
 from collections import Counter
-from datetime import timedelta
+from datetime import datetime, timedelta
 from difflib import SequenceMatcher
 
 from feeds import clean
@@ -778,6 +778,16 @@ def repeated(title, olds, share=0.5):
     mine = _words(title)
     near = lambda w, text: w in text or (len(w) > 2 and w[:-1] in text)      # 조사가 붙은 말도 같게 본다
     return any(sum(near(w, o.lower()) for w in mine) >= max(3, share * len(mine)) for o in olds)
+
+
+def written(title, day, items):
+    """언론사가 공개한 기사 목록에서 같은 제목을 찾아 작성일이 그날이면 True, 더 오래됐으면 False, 목록에 없으면 None."""
+    near = [(alike(title, t), when, exact) for t, when, exact in items]
+    score, when, exact = max(near, key=lambda x: (x[0], x[1]), default=(0, None, True))
+    if score < 0.8:
+        return None
+    slack = 0 if exact else 1       # 시각 없이 날짜만 적는 해외 언론사는 시차 때문에 하루 차이가 날 수 있다
+    return (datetime.fromisoformat(day).date() - when.date()).days <= slack
 
 
 def publishable(stories, held=False):

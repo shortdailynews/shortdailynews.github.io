@@ -15,6 +15,7 @@ PROVE_BATCH = 14  # 한 번에 근거를 확인할 사건 수
 CHECK_WAIT = 6   # 새로 쓰인 사건이 이만큼 쌓이면 검수한다. 마감할 때는 남은 것을 모두 검수한다
 REWORD_BATCH, REWORD_WAIT = 15, 4     # 기사와 비슷한 문장을 한 번에 몇 건씩, 몇 건부터 고칠지
 TRENDS = 10       # 한 번에 옛 소식인지 확인할 사건 수
+DATED = 20        # 한 번에 기사 목록을 읽어 작성일을 확인할 언론사 수
 TRIES = 12        # 지난날을 채울 때 구글이 막으면 몇 번까지 이어서 물을지
 RECHECKS = 3      # 버려진 기사를 다시 묻는 횟수
 MAX_SECONDS = 14 * 60   # GitHub이 작업을 끊기 전에 스스로 멈추고 저장한다. 남은 기사는 다음에 읽는다
@@ -49,7 +50,7 @@ def unpack(a):
 STARTED = time.monotonic()
 
 
-def check_trends(day, stories, find, pause=2, log=print):
+def check_trends(day, stories, find, pause=2, log=print, domains={}, dates=None):
     """유행이나 구글에서 찾은 기사 하나뿐인 소식이 옛 기사를 다시 올린 것인지 확인한다. 확인하기 전에는 싣지 않는다."""
     for s in stories:
         if s["category"] in ("연예", "문화") and digest.TREND.search(s["title"]):
@@ -58,6 +59,23 @@ def check_trends(day, stories, find, pause=2, log=print):
     todo.sort(key=lambda s: s["category"] != "유행")
     for s in todo:      # 여러 언론사가 함께 다뤘으면 오늘 소식이다
         s["fresh"] = len({x["outlet"] for x in s["sources"]}) > 1
+    todo = [s for s in todo if not s["fresh"]]
+    lists = {}
+    for s in todo + [s for s in stories if s.get("fresh") and not s.get("old") and not s.get("dated") and digest.title_only(s)]:      # 먼저 언론사가 스스로 공개한 기사 목록에서 진짜 작성일을 본다
+        x = s["sources"][0]
+        name, domain = x["outlet"], domains.get(x["outlet"])
+        if name not in lists and domain and dates and len(lists) < DATED and time.monotonic() - STARTED < MAX_SECONDS:
+            try:
+                lists[name] = dates(domain)
+                log(f"{name} 기사 목록 {len(lists[name])}건")
+            except Exception as e:
+                lists[name] = []
+                log(f"{name} 기사 목록을 읽지 못함: {type(e).__name__} {getattr(e, 'code', '')}")
+        s["dated"] = name in lists
+        real = digest.written(x["title"], day, lists.get(name, []))
+        if real is not None:
+            s["fresh"], s["old"] = True, not real
+            log(f"{'작성일이 오늘이 아니라 뺌' if s['old'] else '작성일 확인'}: {s['title']}")
     todo = [s for s in todo if not s["fresh"]]
     for s in todo[:TRENDS]:
         try:
@@ -200,7 +218,7 @@ def update_day(day, articles, now, config, generate, budget, health, closing=Fal
     if any(s.get("recheck") for s in state["stories"]):       # 제목의 근거를 찾지 못한 사건은 새로 쓰게 한 뒤 다시 확인한다
         check(0)
         prove()
-    check_trends(day, state["stories"], find)
+    check_trends(day, state["stories"], find, domains={o: d for f in config.get("feeds", []) for d, o in f.get("google", {}).items()}, dates=feeds.dates_of)
     checked = not closing or not digest.check_batch(digest.publishable(state["stories"], held=True), 1, all_=True) and not any(digest.unproved(s) for s in digest.publishable(state["stories"], held=True))
     if closing and force and not (ok and checked):       # AI가 하루 종일 멈췄을 때만 검수하지 못한 사건을 그대로 싣는다
         for s in state["stories"]:

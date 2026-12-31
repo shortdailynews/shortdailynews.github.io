@@ -1,5 +1,5 @@
 """언론사 RSS를 읽어 기사 목록으로 바꾼다. 바깥에서 온 내용은 모두 믿지 않는다."""
-import hashlib, html, re, time, urllib.error, urllib.parse, urllib.request
+import hashlib, html, re, time, urllib.error, urllib.parse, urllib.request, urllib.robotparser, zlib
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
@@ -162,6 +162,58 @@ def earlier(title, day):
         if when and when.date() <= before.date():
             found.append(clean(i.findtext("title"), 200))
     return found[:20]
+
+
+def _get(url, limit=MAX_BYTES):
+    """압축된 파일도 정해진 크기까지만 푼다."""
+    with _open(urllib.request.Request(url, headers={"User-Agent": UA}), timeout=12) as r:
+        raw = r.read(limit + 1)
+    if raw[:2] == b"\x1f\x8b":
+        raw = zlib.decompressobj(31).decompress(raw, limit + 1)
+    if len(raw) > limit:
+        raise ValueError("응답이 너무 큼")
+    return raw
+
+
+def parse_sitemap(raw):
+    """언론사가 검색엔진에 알려 주는 기사 목록에서 (제목, 작성 시각)과, 목록이 나뉘어 있으면 그 주소들을 준다."""
+    if b"\0" in raw or b"<!DOCTYPE" in raw.upper() or b"<!ENTITY" in raw.upper():
+        raise ValueError("DTD가 있는 XML은 읽지 않음")
+    root, items, more = ET.fromstring(raw.lstrip()), [], []
+    for el in root:
+        f = {}
+        for c in el.iter():
+            f.setdefault(c.tag.rsplit("}", 1)[-1].lower(), "".join(c.itertext()).strip())
+        if el.tag.endswith("}sitemap") or el.tag == "sitemap":
+            more.append(((parse_time(f.get("lastmod")) or datetime(2000, 1, 1, tzinfo=KST)), f.get("loc", "")))
+        elif f.get("title") and f.get("publication_date"):
+            when = parse_time(f["publication_date"])
+            if when:
+                items.append((clean(f["title"], 200), when, "T" in f["publication_date"] or ":" in f["publication_date"]))
+    return items, [u for _, u in sorted(more, key=lambda x: x[0], reverse=True)]
+
+
+def dates_of(domain):
+    """언론사가 스스로 공개한 최근 기사 목록(뉴스 사이트맵)을 읽는다. robots.txt가 막은 곳은 읽지 않는다."""
+    inside = lambda u: bool(safe_url(u)) and u.startswith("https://") and ("." + urllib.parse.urlsplit(u).hostname).endswith("." + domain.removeprefix("www."))
+    robots = urllib.robotparser.RobotFileParser()
+    text = _get(f"https://www.{domain.removeprefix('www.')}/robots.txt", 200_000).decode("utf-8", "replace")
+    robots.parse(text.splitlines())
+    news = lambda u: bool(re.search(r"news[-_]?(site)?map|(site)?map[-_/]?.*(news|google|today|latest|recent|daily)|google", u, re.I))
+    queue = sorted(dict.fromkeys(robots.site_maps() or []), key=lambda u: not news(u))[:3]
+    found, seen = [], set()
+    while queue and len(seen) < 5:
+        url = queue.pop(0).replace("http://", "https://", 1)
+        if url in seen or not inside(url) or not robots.can_fetch("haru-news", url):
+            continue
+        seen.add(url)
+        try:
+            items, more = parse_sitemap(_get(url, 8_000_000))
+        except (OSError, ValueError, ET.ParseError, zlib.error):
+            continue
+        found += items
+        queue = sorted(more, key=lambda u: not news(u))[:2] + queue
+    return found
 
 
 def group(feed):

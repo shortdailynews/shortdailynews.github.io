@@ -5,6 +5,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent / "collector"))
 import digest, feeds, gemini, run
 
 K = feeds.KST
+feeds.dates_of = lambda d, real=feeds.dates_of: real(d) if d == "a.kr" else []      # 시험 중에는 언론사에 접속하지 않는다
 def art(i, outlet, title, desc="", hour=9, day=31):
     return {"id": f"a{i}", "outlet": outlet, "title": title, "desc": desc, "url": f"https://ex.com/{i}", "time": datetime(2026, 12, day, hour, tzinfo=K)}
 def ans(arts, title="국회가 예산안을 통과시켰다", summary="국회가 예산안을 통과시켰다.", **k):
@@ -503,6 +504,38 @@ class Hostile(unittest.TestCase):
         many = {**mk(), "category": "연예", "title": "베스티의 곡이 역주행했다.", "sources": mk()["sources"] + [{"outlet": "뉴시스", "title": "x", "url": "https://n"}]}
         run.check_trends("2026-12-31", [many], boom, 0, lambda *_: None)
         self.assertEqual((many["category"], many["fresh"]), ("유행", True))
+    def test_real_date_comes_from_the_publisher(self):
+        ns = 'xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:news="http://www.google.com/schemas/sitemap-news/0.9"'
+        one = lambda t, d: f"<url><loc>https://a.kr/1</loc><news:news><news:publication><news:name>A</news:name></news:publication><news:publication_date>{d}</news:publication_date><news:title><![CDATA[{t}]]></news:title></news:news></url>"
+        items, more = feeds.parse_sitemap(f'<urlset {ns}>{one("한은, 기준금리 동결 결정", "2027-01-01T09:00:00+09:00")}{one("정진웅, 독직폭행 혐의로 기소", "2020-10-27T09:00:00+09:00")}{one("Fed holds rates steady today", "2026-12-31")}</urlset>'.encode())
+        self.assertEqual((len(items), more), (3, []))
+        w = lambda t: digest.written(t, "2027-01-01", items)
+        self.assertEqual([w("한은, 기준금리 동결 결정"), w("정진웅, 독직폭행 혐의로 기소"), w("Fed holds rates steady today"), w("다른 소식입니다 전혀")], [True, False, True, None])
+        self.assertEqual(feeds.parse_sitemap(f'<sitemapindex {ns}><sitemap><loc>https://a.kr/o.xml</loc><lastmod>2020-01-01</lastmod></sitemap><sitemap><loc>https://a.kr/n.xml</loc><lastmod>2027-01-01</lastmod></sitemap></sitemapindex>'.encode())[1], ["https://a.kr/n.xml", "https://a.kr/o.xml"])
+        self.assertRaises(ValueError, feeds.parse_sitemap, b"<!DOCTYPE x><urlset/>")
+        g = lambda t: {"category": "사회", "region": "국내", "importance": 4, "updated": "t", "title": t, "sources": [{"outlet": "채널A", "title": t, "url": "https://news.google.com/x"}]}
+        s = [g("한은, 기준금리 동결 결정"), g("정진웅, 독직폭행 혐의로 기소")]
+        run.check_trends("2027-01-01", s, None, 0, lambda *_: None, {"채널A": "a.kr"}, lambda d: items)
+        self.assertEqual([x["old"] for x in s], [False, True])
+    def test_publisher_list_stays_on_the_publisher(self):
+        import gzip
+        ns, keep, asked = 'xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"', feeds._get, []
+        def get(u, limit=0):
+            asked.append(u)
+            if u.endswith("robots.txt"): return b"User-agent: *\nDisallow: /no\nSitemap: https://evil.com/news.xml\nSitemap: https://a.kr/no/news.xml\nSitemap: http://a.kr/news.xml\nSitemap: https://nota.kr/x.xml"
+            return f"<urlset {ns}/>".encode()
+        feeds._get = get
+        try: self.assertEqual(feeds.dates_of("a.kr"), [])
+        finally: feeds._get = keep
+        self.assertEqual(asked, ["https://www.a.kr/robots.txt", "https://a.kr/news.xml"])
+        class R:
+            def __init__(s, b): s.b = b
+            def read(s, n): return s.b[:n]
+            def __enter__(s): return s
+            def __exit__(s, *_): pass
+        op = feeds._open; feeds._open = lambda *a, **k: R(gzip.compress(b"0" * 9_000_000))
+        try: self.assertRaises(ValueError, feeds._get, "https://a.kr/bomb.gz", 1_000_000)
+        finally: feeds._open = op
     def test_trends(self):
         import os, reactions
         from datetime import datetime, timedelta

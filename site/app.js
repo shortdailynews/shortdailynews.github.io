@@ -77,7 +77,7 @@ function story(s, broadcasters) {
   if (s.bill_stage) node.append(el("span", { className: "stage", textContent: s.bill_stage }));
   if (names.length === 1) node.append(el("span", { className: "one", textContent: "한 곳만 보도" }));
   node.append(omr(broadcasters, s.sources));
-  if (s.summary) node.append(el("details", {}, el("summary", { textContent: "설명 더보기" }), el("p", { textContent: s.summary })));
+  if (s.summary) node.append(el("details", {}, el("summary", { textContent: "설명 더보기" }), ...s.summary.split(/(?<=다\.)\s+/).map((x) => el("p", { textContent: x }))));
   node.append(
     el("details", {}, el("summary", { textContent: `출처 더보기 (${names.slice(0, 3).join(", ")}${names.length > 3 ? ` 외 ${names.length - 3}곳` : ""})` }), list));
   const r = reactions(s);

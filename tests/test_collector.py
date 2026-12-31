@@ -451,7 +451,7 @@ class Hostile(unittest.TestCase):
         def mk(): return {"category": "국제", "title": "중국이 남중국해 스카버러 암초의 첫 생태조사 보고서 12건을 공개했다.", "summary": "", "sources": [{"title": "중국, 남중국해 스카버러 암초 첫 생태조사 보고서 12건 공개", "url": "u"}]}
         yes = lambda text: {"checks": [{"n": 0, "same": True}]}
         s = mk()
-        self.assertEqual(len(digest.too_close([s, {**mk(), "category": "정치"}], 9)), 2)
+        self.assertEqual(digest.too_close([s, {**mk(), "category": "정치"}], 9), [s])
         good = "스카버러 암초를 처음 생태조사한 보고서 12건이 중국에 의해 남중국해에서 공개됐다."
         for title in ("스카버러 암초를 처음 생태조사한 보고서 13건이 중국에 의해 남중국해에서 공개됐다.", "중국이 남중국해 스카버러 암초 생태조사 보고서 12건을 공개하지 않았다.",
                       "일본이 새 배 12척을 만들었다.", good.replace("공개됐다", "전격 공개됐다"), good + " http://a.com.", 3, None):
@@ -540,7 +540,7 @@ class Hostile(unittest.TestCase):
     def test_loud_words_are_rewritten(self):
         s = {"id": "a", "category": "정치", "title": "보스턴이 시카고를 꺾고 13연승을 질주했다.", "summary": "", "sources": [{"title": "전혀 다른 제목", "url": "u"}]}
         self.assertEqual(digest.loud(s), ["질주"]); self.assertEqual(digest.loud({**s, "title": "대표가 '충격'이라고 말했다."}), []); self.assertIn("loud: 질주", digest.reword_prompt([s]))
-        yes = lambda t: {"checks": [{"n": 0, "diff": "", "same": True}]}
+        yes = lambda t: {"checks": [{"n": 0, "diff": "", "same": True, "natural": True, "neutral": True}]}
         self.assertEqual(digest.reword([dict(s)], {"stories": [{"id": "E1", "title": "보스턴이 시카고를 꺾고 13연승 돌풍을 질주했다.", "summary": ""}]}, yes), [])
         self.assertEqual(len(digest.reword([s], {"stories": [{"id": "E1", "title": "보스턴이 시카고를 꺾고 13연승을 했다.", "summary": ""}]}, yes)), 1); self.assertEqual(digest.too_close([s], 9), [])
     def test_closed_day_is_polished_once(self):
@@ -550,10 +550,19 @@ class Hostile(unittest.TestCase):
             f.write_text(json.dumps({"date": "2026-12-30", "closed": True, "stories": [mk("유가가 3% 급등했다.", "아주 다른 제목입니다"), mk("보스턴 구단이 안방에서 13연승을 질주했다.", "또 다른 말")]}))
             calls = []
             def gen(system, prompt, schema, **k):
-                calls.append(1); return {"stories": [{"id": "E1", "title": "보스턴 구단이 안방에서 13연승을 했다.", "summary": ""}]} if system == digest.REWORD_SYSTEM else {"checks": [{"n": 0, "diff": "", "same": True}]}
+                calls.append(1); return {"stories": [{"id": "E1", "title": "보스턴 구단이 안방에서 13연승을 했다.", "summary": ""}]} if system == digest.REWORD_SYSTEM else {"checks": [{"n": 0, "diff": "", "same": True, "natural": True, "neutral": True}]}
             try: run.polish(gen, 10); run.polish(gen, 10); got = json.loads(f.read_text())
             finally: run.DATA = keep
         self.assertEqual([s["title"] for s in got["stories"]], ["유가가 3% 상승했다.", "보스턴 구단이 안방에서 13연승을 했다."]); self.assertNotIn("title", got["stories"][0]["sources"][0]); self.assertEqual(len(calls), 2)
+    def test_everyone_just_said_it(self):
+        for x, y in (("김 대표는 새 시대를 열겠다는 의지를 드러냈다.", "김 대표는 새 시대를 열겠다고 말했다."), ("장 대표가 법치를 지키겠다고 강조했다.", "장 대표가 법치를 지키겠다고 말했다."), ("의혹이 있다고 주장했다.", "의혹이 있다고 주장했다."), ("그는 '꼭 지키겠다고 강조했다.'라고 적었다.", "그는 '꼭 지키겠다고 강조했다.'라고 적었다.")):
+            self.assertEqual(digest.evenly(x), y)
+    def test_awkward_or_leaning_rewrite_is_refused(self):
+        mk = lambda: {"id": "a", "category": "스포츠", "title": "보스턴이 시카고를 꺾고 13연승을 질주했다.", "summary": "", "sources": [{"title": "다른 제목", "url": "u"}]}
+        new = {"stories": [{"id": "E1", "title": "보스턴이 시카고를 꺾고 13연승을 했다.", "summary": ""}]}
+        for k in ("same", "natural", "neutral"): self.assertEqual(digest.reword([mk()], new, lambda t: {"checks": [{"n": 0, "diff": "", "same": True, "natural": True, "neutral": True, k: False}]}), [])
+        close = {**mk(), "category": "정치", "title": "국회가 예산안 12건을 처리했다.", "sources": [{"title": "국회, 예산안 12건 처리했다", "url": "u"}]}
+        self.assertEqual(digest.too_close([close], 9), []); self.assertEqual(len(digest.too_close([{**close, "category": "경제"}], 9)), 1)
     def test_free_limits(self):
         import io, urllib.error
         naps, calls, keep = [], [], (gemini._request, gemini.time.sleep)

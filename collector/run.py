@@ -149,6 +149,9 @@ def update_day(day, articles, now, config, generate, budget, health, closing=Fal
         for s in state["stories"]:
             if not s.get("held") and "proved" not in s:       # 이 방법을 쓰기 전에 실은 사건
                 s["proved"], s["headline"] = digest.sentences(s), s["title"]
+            direct = [x for x in s["sources"] if not x["url"].startswith("https://news.google.com/")]
+            if s.pop("reprove", None) and sum(x["url"] in descs for x in direct) * 2 >= max(len(direct), 1):      # 다시 확인하라고 표시한 사건. 기사 앞부분이 아직 남아 있을 때만 한다
+                s["proved"] = []
         while budget > 0 and time.monotonic() - STARTED < MAX_SECONDS:
             batch = [s for s in digest.publishable(state["stories"], held=True) if digest.unproved(s) and (s.get("sorted") or not s.get("held"))][:PROVE_BATCH]
             if not batch:
